@@ -41,7 +41,7 @@ use nori_core::providers::AfterAdding;
 
 mod smart;
 
-use crate::{AppWindow, ArtistLink, Arrangement, Card, CollectionRow, ColumnChoice, ColumnRole, TableKind, Credits, Detail, FilterChip, FilterChoice, FilterRow, IdentityLine, LibraryTabs, LoginKind, LyricPiece, Motion, PageLayout, Panel, Pick, PlayerBar, PlaylistChoice, Shelf, ShelfShape, SketchArt, SketchKind, SketchPart, SongGo, SongPlace, SongRow, TableCell, TableColumn, TopBar, View, WorkCard};
+use crate::{AppWindow, ArtistLink, Arrangement, Card, CollectionRow, ColumnChoice, ColumnRole, TableKind, Credits, Detail, FilterChip, FilterChoice, FilterRow, IdentityLine, LibraryTabs, LoginKind, LyricPiece, Motion, PageLayout, Panel, Pick, PlayerBar, CaptionBar, PlaylistChoice, Shelf, ShelfShape, SketchArt, SketchKind, SketchPart, SongGo, SongPlace, SongRow, TableCell, TableColumn, TopBar, View, WorkCard};
 
 /// Cover fetch sizes, px square.
 const SMALL_PX: u32 = 256;
@@ -295,6 +295,7 @@ struct Lists {
     artists: Vec<Card>,
     playlists: Vec<nori_core::Playlist>,
     genres: Vec<Card>,
+    favorite_artists: Vec<Card>,
 }
 
 /// Decoded covers, looked up by the `art` callback while drawing. A missing cover is requested once;
@@ -720,6 +721,8 @@ pub struct App {
     /// The player pill and the top pill: windows of their own, laid over the blurred page.
     player: Option<PlayerBar>,
     top: Option<TopBar>,
+    /// The window's own minimize, maximize and close, where the system draws none.
+    caption: Option<CaptionBar>,
     /// Cover id whose wash is the window backdrop.
     backdrop: Option<String>,
     /// The paper that wash and the mixes' cards were dyed on.
@@ -917,6 +920,23 @@ fn player(ui: &AppWindow, art: impl Fn(SharedString, i32) -> Image + 'static) ->
         m.set_inspector(i);
         m.invoke_player_changed();
     }));
+    Some(bar)
+}
+
+/// The window's buttons where the system gives the window no title bar.
+fn caption(compositor: &Compositor) -> Option<CaptionBar> {
+    let bar = CaptionBar::new().map_err(|e| nori_core::alog::info(&format!("no window buttons: {e}"))).ok()?;
+    words::bind(bar.global::<crate::L10n>());
+    let c = compositor.clone();
+    bar.on_minimize_window(move || c.minimize_window());
+    let c = compositor.clone();
+    bar.on_zoom_window(move || c.zoom_window());
+    let c = compositor.clone();
+    bar.on_close_window(move || c.close_window());
+    let weak = bar.as_weak();
+    compositor.on_maximized(move |on| {
+        if let Some(bar) = weak.upgrade() { bar.set_window_maximized(on); }
+    });
     Some(bar)
 }
 
@@ -1164,6 +1184,7 @@ pub fn start(ui: &AppWindow, root: Arc<Root>, compositor: Compositor) -> Rc<RefC
             ui: ui.as_weak(),
             top: top(ui),
             player: player(ui, art_cb(&art)),
+            caption: caption(&compositor),
             me,
             compositor,
             tx,
@@ -1316,7 +1337,7 @@ pub fn start(ui: &AppWindow, root: Arc<Root>, compositor: Compositor) -> Rc<RefC
         ui.set_lyric_backing_pieces_side(ModelRc::from(a.backing_pieces[0].clone()));
         ui.set_lyric_backing_pieces_full(ModelRc::from(a.backing_pieces[1].clone()));
         if let (Some(top), Some(player)) = (&a.top, &a.player) {
-            a.compositor.roles(ui.window(), top.window(), player.window());
+            a.compositor.roles(ui.window(), top.window(), player.window(), a.caption.as_ref().map(|c| c.window()));
             let compositor = a.compositor.clone();
             top.on_typing(move |on| compositor.set_typing(on));
             let weak = top.as_weak();
@@ -2748,6 +2769,9 @@ impl App {
         if let Some(t) = &self.top {
             look.paint(t);
         }
+        if let Some(c) = &self.caption {
+            look.paint(c);
+        }
         self.compositor.set_page_colour(look.page());
     }
 
@@ -2831,8 +2855,8 @@ impl App {
             // Songs, Favorites, History and Downloads draw one list: an answer is taken only by its own view.
             Data::Page(PageGot::Favorites(v)) => {
                 self.favorite_albums = v.albums;
-                self.show_favorite_albums();
-                ui.set_favorite_artists(cards(v.artists.iter().map(artist_card)));
+                self.lists.favorite_artists = v.artists.iter().map(artist_card).collect();
+                self.show_favorites();
                 if ui.get_view() != View::Favorites {
                     return;
                 }
@@ -3472,7 +3496,9 @@ impl App {
     /// The favorite albums as the Favorites page lists them.
     fn show_favorite_albums(&self) {
         let ui = self.ui();
-        let albums = self.ordered_albums(&self.favorite_albums);
+        let find = nori_core::pages::Find::new(&self.find);
+        let kept: Vec<nori_core::Album> = self.favorite_albums.iter().filter(|a| find.keeps(&[&a.name, &a.artist])).cloned().collect();
+        let albums = self.ordered_albums(&kept);
         ui.set_favorite_albums(cards(albums.iter().map(album_card)));
         ui.set_favorite_album_lines(self.album_lines(&albums, PageKind::Songs, false));
         self.album_tables_shown();
@@ -3642,12 +3668,20 @@ impl App {
         self.source_profile(source).map(|p| words::member_label(&members, &p, self.kinds())).unwrap_or_default()
     }
 
+    /// The favorite albums and artists the find field keeps.
+    fn show_favorites(&self) {
+        self.show_favorite_albums();
+        let ui = self.ui();
+        let find = nori_core::pages::Find::new(&self.find);
+        ui.set_favorite_artists(kept_cards(&find, &self.lists.favorite_artists));
+    }
+
     /// Re-applies the find filter to every list.
     fn narrowed(&self) {
         let ui = self.ui();
         ui.set_find_note(words::nothing_has(&self.find).into());
         let find = nori_core::pages::Find::new(&self.find);
-        let pick = |v: &[Card]| cards(v.iter().filter(|c| find.keeps(&[c.title.as_str(), c.sub.as_str()])).cloned());
+        let pick = |v: &[Card]| kept_cards(&find, v);
         let albums: Vec<nori_core::Album> = self.lists.albums.iter().filter(|a| find.keeps(&[&a.name, &a.artist])).cloned().collect();
         let by_artist = self.album_sort == AlbumSort::ArtistRows;
         if by_artist && self.album_view() == CollectionView::Grid {
@@ -3679,6 +3713,7 @@ impl App {
         self.playlist_tables_shown();
         self.smart_offered();
         ui.set_genres(pick(&self.lists.genres));
+        self.show_favorites();
         self.show_songs();
         self.show_page_songs();
     }
@@ -5295,7 +5330,10 @@ impl App {
             let picture = match artwork.looping {
                 false => Some(artwork.url.clone()),
                 true => {
-                    tx.send(Msg::Loop { song: song.clone(), artwork: artwork.clone() });
+                    // After a run that ended decoding a loop, its poster stands still.
+                    if !nori_core::recovery::skips(nori_core::recovery::Step::MovingCover) {
+                        tx.send(Msg::Loop { song: song.clone(), artwork: artwork.clone() });
+                    }
                     artwork.poster.as_ref().map(|p| p.replace("{size}", &cover_px(CoverSize::Large).to_string()))
                 }
             };
@@ -6263,7 +6301,7 @@ impl App {
             Msg::LoopFrame { song } => {
                 let Some(playing) = self.moving.as_ref().and_then(|m| m.playing.as_ref()) else { return };
                 if Some(&song) == self.heard.as_ref() {
-                    let image = playing.shown.lock().expect("not poisoned");
+                    let image = playing.shown.lock().unwrap_or_else(|e| e.into_inner());
                     let ui = self.ui();
                     ui.set_sleeve(self.compositor.picture(&image.pixels, image.width, image.height));
                     ui.set_sleeved(true);
@@ -6567,6 +6605,9 @@ impl App {
         }
         if let Some(p) = &self.player {
             p.set_room(player.1);
+        }
+        if let Some(c) = &self.caption {
+            c.set_beside_pill(shown && self.top.is_some());
         }
     }
 
@@ -8110,6 +8151,11 @@ fn cards(it: impl Iterator<Item = Card>) -> ModelRc<Card> {
     ModelRc::new(VecModel::from(it.collect::<Vec<_>>()))
 }
 
+/// The cards whose title or line `find` keeps.
+fn kept_cards(find: &nori_core::pages::Find, v: &[Card]) -> ModelRc<Card> {
+    cards(v.iter().filter(|c| find.keeps(&[c.title.as_str(), c.sub.as_str()])).cloned())
+}
+
 /// An item's source as a card carries it: empty for the profile's own.
 fn card_source(source: &Option<String>) -> SharedString {
     source.as_deref().unwrap_or_default().into()
@@ -9239,7 +9285,7 @@ pub(crate) mod tests {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { continue };
                 let target = request_target(&mut stream);
-                seen_srv.lock().unwrap().push(target.clone());
+                seen_srv.lock().unwrap_or_else(|e| e.into_inner()).push(target.clone());
                 let body = if target.contains("/rest/getMusicFolders") {
                     r#"{"subsonic-response":{"status":"ok","version":"1.16.1","musicFolders":{"musicFolder":[{"id":1,"name":"Music"},{"id":2,"name":"Other"}]}}}"#
                 } else if target.contains("/rest/getArtists") {
@@ -9355,7 +9401,7 @@ pub(crate) mod tests {
 
         // Server reads now include musicFolderId=2.
         nori_core::transport::block_on(session.client.read_now(nori_core::cache_policy::Read::ArtistIndex)).unwrap();
-        assert!(seen.lock().unwrap().iter().any(|u| u.contains("/rest/getArtists") && u.contains("musicFolderId=2")));
+        assert!(seen.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|u| u.contains("/rest/getArtists") && u.contains("musicFolderId=2")));
 
         // Persists across restart.
         settings.writer.flush();
@@ -9668,6 +9714,55 @@ pub(crate) mod tests {
         let long = tall("every word of this row stays on it however wide it runs");
         let short = tall("every word");
         assert!(short > 10 && long <= short + 4, "one row each, never wrapped again: {long} px against {short} px");
+    }
+
+    /// The library pages share one head: the find field in one place at the frame's margin, Favorites too,
+    /// the title at that margin, and what a page scrolls goes under the head into the paper.
+    #[test]
+    fn library_pages_share_one_head() {
+        slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+            i_slint_backend_testing::TestingBackendOptions { mock_time: true, renderer_name: Some("skia-software".into()), ..Default::default() },
+        )))
+        .unwrap();
+        let ui = window();
+        ui.window().set_size(slint::LogicalSize::new(1280.0, 820.0));
+        ui.set_library_tabs(crate::LibraryTabs { order: ModelRc::new(VecModel::from(vec![View::Albums, View::Artists, View::Songs, View::Playlists, View::Favorites])), downloads: true, history: true });
+        let cards = |n: usize, what: &str| ModelRc::new(VecModel::from((0..n).map(|i| crate::Card { id: i.to_string().into(), title: format!("{what} {i}").into(), ..Default::default() }).collect::<Vec<_>>()));
+        ui.set_albums(cards(40, "Album"));
+        ui.set_artists(cards(40, "Artist"));
+        ui.set_playlists(cards(40, "Playlist"));
+        ui.set_favorite_albums(cards(12, "Liked album"));
+        ui.set_favorite_artists(cards(12, "Liked artist"));
+        ui.set_songs(ModelRc::new(VecModel::from((0..40).map(|i| crate::SongRow { id: i.to_string().into(), title: format!("Song {i}").into(), ..Default::default() }).collect::<Vec<_>>())));
+        ui.show().unwrap();
+        let settle = || {
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(2));
+            slint::platform::update_timers_and_animations();
+            ui.window().take_snapshot().unwrap()
+        };
+        let x_of = |label: &str| i_slint_backend_testing::ElementHandle::find_by_accessible_label(&ui, label).find(|e| e.is_valid()).map(|e| e.absolute_position().x);
+        let mut titles = Vec::new();
+        for (view, title) in [(View::Albums, "Albums"), (View::Artists, "Artists"), (View::Songs, "Songs"), (View::Playlists, "Playlists"), (View::Favorites, "Favorites")] {
+            ui.set_view(view);
+            settle();
+            let field: Vec<_> = i_slint_backend_testing::ElementHandle::find_by_element_type_name(&ui, "Field").filter(|e| e.is_valid() && e.size().width > 0.0).map(|e| (e.absolute_position().x, e.size().width)).collect();
+            assert_eq!(field, [(1280.0 - 40.0 - 226.0, 226.0)], "{title}'s find field");
+            titles.push((title, x_of(title)));
+            if matches!(view, View::Albums | View::Favorites) {
+                let at = slint::LogicalPosition::new(600.0, 400.0);
+                ui.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position: at });
+                ui.window().dispatch_event(slint::platform::WindowEvent::PointerScrolled { position: at, delta_x: 0.0, delta_y: -70.0 });
+                let shot = settle();
+                let w = shot.width() as usize;
+                let paper = shot.as_slice()[w * 4 + 4];
+                let head = (0..124).flat_map(|y| (0..700).map(move |x| (x, y)));
+                let drawn = head.filter(|&(x, y)| shot.as_slice()[y * w + x] != paper).count();
+                assert_eq!(drawn, 0, "{title} scrolled leaves its head clear");
+                ui.window().dispatch_event(slint::platform::WindowEvent::PointerScrolled { position: at, delta_x: 0.0, delta_y: 70.0 });
+                settle();
+            }
+        }
+        assert!(titles.iter().all(|&(_, x)| x == Some(40.0)), "every title at the margin: {titles:?}");
     }
 
     /// A new song's mix mark fades in where it stands, even when its plan comes with the song: never the
