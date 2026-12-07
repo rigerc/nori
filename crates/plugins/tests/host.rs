@@ -772,7 +772,6 @@ fn an_update_signed_by_the_pinned_key_keeps_its_pipes() {
 
 /// A folder whose files can't all be removed (Windows keeps a mapped compiled module) still loses its
 /// record: the same signed plugin installed again without its sheet opens none of the pipes allowed before.
-#[cfg(unix)]
 #[test]
 fn an_uninstall_that_leaves_files_behind_forgets_the_allowed_pipes() {
     use std::os::unix::fs::PermissionsExt;

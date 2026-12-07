@@ -2176,9 +2176,6 @@ pub struct AboutFacts {
 pub fn about_facts(version: &str, debug: bool, os: &str, arch: &str) -> AboutFacts {
     let os = match os {
         "linux" => "Linux",
-        "macos" => "macOS",
-        "windows" => "Windows",
-        "freebsd" => "FreeBSD",
         other => other,
     };
     let title = tr("nori {version}").replace("{version}", version);
@@ -2187,7 +2184,7 @@ pub fn about_facts(version: &str, debug: bool, os: &str, arch: &str) -> AboutFac
         (tr("Playback"), tr("Symphonia decodes, cpal plays · equalizer, crossfeed and limiter in the Rust core")),
         (tr("Library and search"), tr("SQLite with full-text search through rusqlite · the Rust core, built in")),
         ("AutoMix", tr("Beat and key analysis on this computer with RustFFT · tempo changes by Signalsmith Stretch, ported to Rust")),
-        (tr("Interface"), tr("Slint, drawn by Skia on wgpu · covers fetched, kept and decoded by the Rust core")),
+        (tr("Interface"), tr("Slint, drawn by Skia on OpenGL · covers fetched, kept and decoded by the Rust core")),
     ];
     let report = std::iter::once(format!("{title} ({build})")).chain(parts.iter().map(|(what, line)| format!("{what}: {line}"))).collect::<Vec<_>>().join("\n");
     AboutFacts { title, build, parts, report }
@@ -2322,7 +2319,7 @@ mod tests {
         let lines: Vec<&str> = f.report.lines().collect();
         assert_eq!(lines[0], "nori 1.2.0 (Desktop release · Linux x86_64)");
         assert_eq!(lines[1..].iter().map(|l| l.split(": ").next().unwrap()).collect::<Vec<_>>(), ["Playback", "Library and search", "AutoMix", "Interface"]);
-        assert_eq!(about_facts("1.2.0", true, "macos", "aarch64").build, "Desktop debug · macOS aarch64");
+        assert_eq!(about_facts("1.2.0", true, "linux", "aarch64").build, "Desktop debug · Linux aarch64");
     }
 
     #[test]

@@ -1,14 +1,8 @@
-//! The system's media controls: MPRIS (`org.mpris.MediaPlayer2`) on the Linux session bus (zbus), served on
-//! one thread with async-io's poller beside it, its position read on request; on macOS, Now Playing and the
-//! media keys (MediaPlayer's info and command centers), told the position and rate at each change and running
-//! on from there by themselves; on Windows, System Media Transport Controls (SMTC), `WM_APPCOMMAND`, and
-//! taskbar thumbnail toolbar buttons (`ITaskbarList3`). Nothing ticks.
+//! The system's media controls: MPRIS (`org.mpris.MediaPlayer2`) on the session bus (zbus), served on one
+//! thread with async-io's poller beside it, its position read on request. Nothing ticks.
 
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
-
-#[cfg(any(target_os = "windows", test))]
-mod win;
 
 /// Client callbacks, called on the bus thread.
 pub trait Controls: Send + Sync + 'static {
@@ -40,22 +34,11 @@ pub struct Now {
     pub length_ms: i64,
     pub position_ms: i64,
     pub starred: bool,
-    /// The cover's file (JPEG, PNG, GIF, and WebP where [`DRAWS_WEBP`]), once read, where [`DRAWS_ART`].
-    pub art: Option<Arc<[u8]>>,
     /// Where the cover's file lies on disk, once read; MPRIS hands it out as `mpris:artUrl`.
     pub art_file: Option<PathBuf>,
 }
 
-/// Whether the system's controls draw [`Now::art`]: Now Playing (macOS) and SMTC (Windows) do; MPRIS
-/// (Linux) hands out [`Now::art_file`].
-pub const DRAWS_ART: bool = cfg!(any(target_os = "macos", target_os = "windows"));
-
-/// Whether the system's controls draw a WebP [`Now::art`]: Windows decodes WebP only with an optional
-/// extension, so there a WebP cover is handed over as PNG.
-pub const DRAWS_WEBP: bool = cfg!(not(target_os = "windows"));
-
 /// What the system's controls show.
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Status {
     Playing,
@@ -63,7 +46,6 @@ enum Status {
     Stopped,
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
 impl Now {
     /// By the state alone: a song whose details are still on their way (another device's queue) plays.
     fn status(&self) -> Status {
@@ -75,10 +57,8 @@ impl Now {
     }
 }
 
-#[cfg(target_os = "linux")]
 pub use bus::{Commands, Run};
 
-#[cfg(any(target_os = "linux", all(test, unix)))]
 mod bus {
     use std::collections::HashMap;
     use std::fmt::Write;
@@ -152,7 +132,6 @@ mod bus {
         format!("org.mpris.MediaPlayer2.{name}.instance{pid}")
     }
 
-    #[cfg(target_os = "linux")]
     fn bus_name(desktop_entry: &str) -> String {
         let flatpak_id = std::env::var("FLATPAK_ID").ok();
         bus_name_for(desktop_entry, flatpak_id.as_deref(), std::process::id())
@@ -285,7 +264,6 @@ mod bus {
 
     /// The session bus. Its Unix socket is connected here: zbus would connect it on the `blocking` crate's
     /// pool, whose thread then stays and wakes twice a second.
-    #[cfg(target_os = "linux")]
     fn session() -> zbus::Result<Builder<'static>> {
         use std::os::linux::net::SocketAddrExt;
         use std::os::unix::net::{SocketAddr, UnixStream};
@@ -357,7 +335,6 @@ mod bus {
     }
 
     impl Commands {
-        #[cfg(target_os = "linux")]
         pub fn start(run: Run) -> Result<Commands, String> {
             Commands::on(session().map_err(|e| e.to_string())?, run, true)
         }
@@ -387,7 +364,6 @@ mod bus {
     }
 
     impl Served {
-        #[cfg(target_os = "linux")]
         pub fn start(desktop_entry: &str, controls: Arc<dyn Controls>) -> Result<Served, String> {
             let served = Served::on(session().map_err(|e| e.to_string())?, desktop_entry, controls)?;
             block_on(served.conn.request_name(bus_name(desktop_entry))).map_err(|e| e.to_string())?;
@@ -671,126 +647,12 @@ mod bus {
     }
 }
 
-#[cfg(target_os = "macos")]
-mod mac {
-    use std::cell::RefCell;
-    use std::ptr::NonNull;
-    use std::sync::Arc;
-
-    use block2::RcBlock;
-    use dispatch2::DispatchQueue;
-    use objc2::rc::Retained;
-    use objc2::runtime::AnyObject;
-    use objc2::AnyThread;
-    use objc2_app_kit::NSImage;
-    use objc2_core_foundation::CGSize;
-    use objc2_foundation::{NSData, NSMutableDictionary, NSNumber, NSString};
-    use objc2_media_player::{
-        MPChangePlaybackPositionCommandEvent, MPMediaItemArtwork, MPMediaItemPropertyAlbumTitle, MPMediaItemPropertyArtist, MPMediaItemPropertyArtwork, MPMediaItemPropertyPlaybackDuration,
-        MPMediaItemPropertyTitle, MPNowPlayingInfoCenter, MPNowPlayingInfoPropertyElapsedPlaybackTime, MPNowPlayingInfoPropertyPlaybackRate, MPNowPlayingPlaybackState, MPRemoteCommand,
-        MPRemoteCommandCenter, MPRemoteCommandEvent, MPRemoteCommandHandlerStatus,
-    };
-
-    use super::{Controls, Current, Now, Status};
-
-    /// A cover's file and the artwork made of it.
-    type Made = (Arc<[u8]>, Retained<MPMediaItemArtwork>);
-
-    thread_local! {
-        /// The cover Now Playing shows, made once per song. On the main thread: AppKit's objects stay there.
-        static ART: RefCell<Option<Made>> = const { RefCell::new(None) };
-    }
-
-    type Act = fn(&Current, NonNull<MPRemoteCommandEvent>);
-
-    /// Hands the media keys and Now Playing's buttons to `current`. On the main thread, once.
-    pub fn listen(current: Arc<Current>) {
-        // SAFETY: the shared command center lives for the process, and copies each handler block.
-        unsafe {
-            let center = MPRemoteCommandCenter::sharedCommandCenter();
-            let on = |command: &MPRemoteCommand, act: Act| {
-                let current = current.clone();
-                let block = RcBlock::new(move |e: NonNull<MPRemoteCommandEvent>| {
-                    act(&current, e);
-                    MPRemoteCommandHandlerStatus::Success
-                });
-                command.setEnabled(true);
-                command.addTargetWithHandler(&block);
-            };
-            on(&center.playCommand(), |c, _| c.play());
-            on(&center.pauseCommand(), |c, _| c.pause());
-            on(&center.togglePlayPauseCommand(), |c, _| c.toggle());
-            on(&center.nextTrackCommand(), |c, _| c.next());
-            on(&center.previousTrackCommand(), |c, _| c.previous());
-            on(&center.changePlaybackPositionCommand(), |c, e| {
-                // This command's events are position changes.
-                let at = e.cast::<MPChangePlaybackPositionCommandEvent>().as_ref().positionTime();
-                c.seek((at * 1000.0) as i64);
-            });
-            on(&center.likeCommand(), |c, _| c.like());
-        }
-    }
-
-    /// Tells Now Playing what `current` plays now, on the main thread.
-    pub fn show(current: Arc<Current>) {
-        DispatchQueue::main().exec_async(move || set(&current.now()));
-    }
-
-    fn set(n: &Now) {
-        // SAFETY: on the main thread; the keys are MediaPlayer's constants, each with a value of its type.
-        unsafe {
-            let center = MPNowPlayingInfoCenter::defaultCenter();
-            MPRemoteCommandCenter::sharedCommandCenter().likeCommand().setActive(n.starred);
-            if n.status() == Status::Stopped {
-                ART.with(|a| a.borrow_mut().take());
-                center.setNowPlayingInfo(None);
-                center.setPlaybackState(MPNowPlayingPlaybackState::Stopped);
-                return;
-            }
-            let info = NSMutableDictionary::<NSString, AnyObject>::new();
-            let text = |key: &NSString, v: &str| info.insert(key, AsRef::<AnyObject>::as_ref(&*NSString::from_str(v)));
-            let number = |key: &NSString, v: f64| info.insert(key, AsRef::<AnyObject>::as_ref(&*NSNumber::new_f64(v)));
-            text(MPMediaItemPropertyTitle, &n.title);
-            text(MPMediaItemPropertyArtist, &n.artist);
-            text(MPMediaItemPropertyAlbumTitle, &n.album);
-            number(MPMediaItemPropertyPlaybackDuration, n.length_ms as f64 / 1000.0);
-            number(MPNowPlayingInfoPropertyElapsedPlaybackTime, n.position_ms.max(0) as f64 / 1000.0);
-            number(MPNowPlayingInfoPropertyPlaybackRate, if n.playing { 1.0 } else { 0.0 });
-            if let Some(art) = n.art.as_ref().and_then(artwork) {
-                info.insert(MPMediaItemPropertyArtwork, AsRef::<AnyObject>::as_ref(&*art));
-            }
-            center.setNowPlayingInfo(Some(&info));
-            center.setPlaybackState(if n.status() == Status::Playing { MPNowPlayingPlaybackState::Playing } else { MPNowPlayingPlaybackState::Paused });
-        }
-    }
-
-    /// The cover `file` as Now Playing's artwork, made again only for another cover.
-    fn artwork(file: &Arc<[u8]>) -> Option<Retained<MPMediaItemArtwork>> {
-        ART.with(|a| {
-            let mut a = a.borrow_mut();
-            if let Some((_, art)) = a.as_ref().filter(|(made, _)| Arc::ptr_eq(made, file)) {
-                return Some(art.clone());
-            }
-            // SAFETY: on the main thread; the block hands back the image it holds, alive as long as the block.
-            let art = unsafe {
-                let image = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(file))?;
-                let size = image.size();
-                let block = RcBlock::new(move |_: CGSize| NonNull::from(&*image));
-                MPMediaItemArtwork::initWithBoundsSize_requestHandler(MPMediaItemArtwork::alloc(), size, &block)
-            };
-            *a = Some((file.clone(), art.clone()));
-            Some(art)
-        })
-    }
-}
-
 /// The controls of the session open now; nothing while none is.
 #[derive(Default)]
 struct Current(RwLock<Option<Arc<dyn Controls>>>);
 
 impl Current {
-    /// `f` on the session's controls. Called from the system's callbacks (a window procedure, an SMTC
-    /// handler, a Now Playing block), where a panic unwinding aborts: one is dropped here, logged by the
+    /// `f` on the session's controls. Called from the bus thread: a panic is dropped here, logged by the
     /// panic hook.
     fn with(&self, f: impl FnOnce(&dyn Controls)) {
         if let Some(c) = self.0.read().unwrap_or_else(|p| p.into_inner()).as_deref() {
@@ -828,54 +690,19 @@ impl Controls for Current {
     }
 }
 
-/// The process's media controls: one bus name on Linux (`org.mpris.MediaPlayer2.<name>`), Now Playing
-/// on macOS, SMTC and taskbar thumbnail buttons on Windows, whichever session is open.
+/// The process's media controls: one bus name (`org.mpris.MediaPlayer2.<name>`), for whichever session is
+/// open.
 pub struct Mpris {
     current: Arc<Current>,
-    #[cfg(target_os = "linux")]
     served: bus::Served,
-    #[cfg(target_os = "windows")]
-    win: win::Handle,
 }
 
 impl Mpris {
     /// `desktop_entry`: the app's .desktop file without `.desktop`, empty for one without (the terminal's).
-    /// Errors without a session bus, or off Linux.
+    /// Errors without a session bus.
     pub fn start(desktop_entry: &str) -> Result<Mpris, String> {
         let current = Arc::new(Current::default());
-        #[cfg(target_os = "linux")]
-        return Ok(Mpris { served: bus::Served::start(desktop_entry, current.clone())?, current });
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = (desktop_entry, current);
-            Err("MPRIS is Linux's".into())
-        }
-    }
-
-    /// [`Mpris::start`] for a windowed app, whose main thread runs the system's event loop: on macOS, Now
-    /// Playing and the media keys (their commands arrive on that loop); on Windows, call [`Mpris::attach`]
-    /// once the main window's HWND is created. Called on the main thread.
-    pub fn for_app(desktop_entry: &str) -> Result<Mpris, String> {
-        #[cfg(target_os = "macos")]
-        {
-            let _ = desktop_entry;
-            let current = Arc::new(Current::default());
-            mac::listen(current.clone());
-            Ok(Mpris { current })
-        }
-        #[cfg(target_os = "windows")]
-        {
-            let _ = desktop_entry;
-            Ok(Mpris { current: Arc::new(Current::default()), win: win::Handle::new() })
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        Mpris::start(desktop_entry)
-    }
-
-    /// Binds Windows SMTC, `WM_APPCOMMAND`, and taskbar thumbnail buttons to the main window's `hwnd`.
-    #[cfg(target_os = "windows")]
-    pub fn attach(&self, hwnd: isize) {
-        self.win.attach(hwnd, self.current.clone());
+        Ok(Mpris { served: bus::Served::start(desktop_entry, current.clone())?, current })
     }
 
     /// Media keys drive `controls` from now on; None while no session is open.
@@ -884,25 +711,14 @@ impl Mpris {
         self.changed();
     }
 
-    /// The song or the playback changed: emits PropertiesChanged for status and metadata (Linux), tells
-    /// Now Playing (macOS), or updates SMTC and the taskbar Play/Pause button (Windows).
+    /// The song or the playback changed: emits PropertiesChanged for status and metadata.
     pub fn changed(&self) {
-        #[cfg(target_os = "linux")]
         self.served.changed();
-        #[cfg(target_os = "macos")]
-        mac::show(self.current.clone());
-        #[cfg(target_os = "windows")]
-        self.win.notify();
     }
 
-    /// The position jumped: emits Seeked (Linux), or tells Now Playing / SMTC the place (macOS / Windows).
+    /// The position jumped: emits Seeked.
     pub fn seeked(&self) {
-        #[cfg(target_os = "linux")]
         self.served.seeked();
-        #[cfg(target_os = "macos")]
-        mac::show(self.current.clone());
-        #[cfg(target_os = "windows")]
-        self.win.notify();
     }
 }
 

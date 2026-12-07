@@ -45,26 +45,13 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# Plugins' Bluetooth on Linux: BlueZ over the system bus, pure Rust D-Bus as the media controls use
+# Plugins' Bluetooth: BlueZ over the system bus, pure Rust D-Bus as the media controls use
 # (bluez.rs).
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "5.19", default-features = false, features = ["async-io"] }
 futures-lite = { version = "2.6" }
 async-io = { version = "2.6" }
 serde = { version = "1" }
-
-# Plugins' Bluetooth on macOS: IOBluetooth for classic devices and RFCOMM, CoreBluetooth for GATT
-# (macbt).
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2 = { version = "0.6" }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSError", "NSObject", "NSString", "NSUUID", "NSValue"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFRunLoop"] }
-objc2-io-bluetooth = { version = "0.3", default-features = false, features = ["std", "objc2", "objc2-foundation", "Bluetooth", "IOBluetoothDevice", "IOBluetoothObject", "IOBluetoothRFCOMMChannel", "IOBluetoothSDPDataElement", "IOBluetoothSDPServiceRecord", "IOBluetoothSDPUUID", "IOBluetoothUserNotification"] }
-objc2-core-bluetooth = { version = "0.3", default-features = false, features = ["std", "dispatch2", "CBAdvertisementData", "CBAttribute", "CBCentralManager", "CBCharacteristic", "CBManager", "CBPeer", "CBPeripheral", "CBService", "CBUUID"] }
-dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 nori-http = { path = "../http", features = ["testing"] }
@@ -74,9 +61,3 @@ nori-engine = { path = "../engine", features = ["testing"] }
 nori-testdir = { path = "../testdir" }
 # The test plugin, whose provider has no Subsonic server (tests/lan_remote.rs).
 nori-plugins = { path = "../plugins", features = ["testing"] }
-# A cover too large for the media controls, made in the test (remote.rs).
-image-webp = "0.2"
-
-# The media controls' cover read by Windows' own decoder (remote.rs).
-[target.'cfg(target_os = "windows")'.dev-dependencies]
-windows = { version = "0.62", default-features = false, features = ["Foundation", "Graphics_Imaging", "Storage_Streams", "Win32_System_Com", "Win32_System_WinRT", "Win32_UI_Shell"] }

@@ -18,7 +18,7 @@ in
       ../../crates
       ../../vendor
       ../../wit
-      ../../docs/brand/nori-macos.png
+      ../../docs/brand/nori-desktop.png
       ../../android/app/src/main/res/font/inter.ttf
       ../../android/app/src/main/res/font/literata.ttf
       ../../android/app/src/main/assets/licences

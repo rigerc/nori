@@ -22,7 +22,6 @@ jobs:
       rust: ${{ steps.touched.outputs.rust }}
       desktop: ${{ steps.touched.outputs.desktop }}
       android: ${{ steps.touched.outputs.android }}
-      windows: ${{ steps.touched.outputs.windows }}
     steps:
       # Affected crates per client are read from the workspace (tools/affected.py).
       - uses: actions/checkout@v7
@@ -32,7 +31,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           all() {
-            printf 'rust=true\ndesktop=true\nandroid=true\nwindows=true\n' >> "$GITHUB_OUTPUT"
+            printf 'rust=true\ndesktop=true\nandroid=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           }
           case "$BEFORE" in ''|*[!0]*) ;; *) all ;; esac
@@ -72,12 +71,6 @@ jobs:
               echo android=true
             else
               echo android=false
-            fi
-            # The media controls, the host the job builds with them, and the plugin host under it.
-            if reaches nori-host; then
-              echo windows=true
-            else
-              echo windows=false
             fi
           } >> "$GITHUB_OUTPUT"
   # Every word a client shows has its Spanish and Polish, and the generated tables match the catalog.
@@ -219,33 +212,6 @@ jobs:
       # Always pass --workspace so dependency features match the cached workspace build and only changed crates re-check.
       - run: cargo clippy -j4 --workspace --all-targets -- -D warnings
       - run: python3 tools/ci-mtime.py save "$HOME/.cache/nori-ci-mtimes/state.json"
-  # Windows' media controls (SMTC, the taskbar's buttons) and the cover the host hands them, and a plugin's
-  # named pipes, run only there, and only there does a `\` in a plugin package's file name separate folders.
-  windows:
-    needs: changes
-    if: needs.changes.outputs.windows == 'true'
-    timeout-minutes: 60
-    runs-on: windows-2025
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install Rust
-        run: rustup update stable --no-self-update && rustup default stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: windows-media
-          cache-workspace-crates: true
-          cache-directories: ~/.cache/nori-ci-mtimes
-          save-if: ${{ github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/candidate/') }}
-      - run: py=$(command -v python3 || command -v python); "$py" tools/ci-mtime.py restore "$HOME/.cache/nori-ci-mtimes/state.json"
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest
-      # Unified build avoids compiling the windows crate twice with different feature sets.
-      - run: cargo nextest run --locked --build-jobs 4 --test-threads 4 -p nori-mpris -p nori-host -p nori-plugins --lib -E 'package(nori-mpris) | (package(nori-host) & (test(/^remote::tests::/) | test(/^desktop::instance::tests::/))) | (package(nori-plugins) & (test(/^package::tests::a_(refused_package|package_whose_names)/) | test(/^pipes::/)))'
-      - run: py=$(command -v python3 || command -v python); "$py" tools/ci-mtime.py save "$HOME/.cache/nori-ci-mtimes/state.json"
   # A debug APK (android-dev); nightly.yml and release.yml build the shipping core (dist).
   android:
     needs: changes

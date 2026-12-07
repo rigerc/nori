@@ -267,7 +267,6 @@ mod tests {
     }
 
     /// A replacement that fails leaves the store as it was.
-    #[cfg(unix)]
     #[test]
     fn a_replacement_that_fails_keeps_the_store() {
         use std::os::unix::fs::PermissionsExt;

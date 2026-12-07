@@ -9249,8 +9249,6 @@ component TopContent inherits Rectangle {
 
 
 export component AppWindow inherits Window {
-    // The window's corner holds macOS's traffic lights.
-    in property <bool> traffic-lights;
     init => {
         Chrome.window-width = self.width;
         Chrome.window-height = self.height;
@@ -13575,9 +13573,9 @@ callback add-section-went-back();
                 drag => { root.drag-window(); }
                 zoom => { root.zoom-window(); }
             }
-            // Back to the window: a disc level with the traffic lights, or in the corner without them.
+            // Back to the window: a disc in the corner.
             Rectangle {
-                x: root.traffic-lights ? 84px : 8px;
+                x: 8px;
                 y: 8px;
                 width: 36px;
                 height: 36px;

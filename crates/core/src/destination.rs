@@ -18,8 +18,7 @@ pub enum Destination {
 }
 
 impl Destination {
-    /// Whether the system's media controls show it. MPRIS and macOS Now Playing
-    /// never show another device's playback: the system takes what they show for sound coming out of this
+    /// Whether the system's media controls show it. MPRIS never shows another device's playback: the system takes what they show for sound coming out of this
     /// device and tells a Bluetooth headset joined to it so; one joined to the other device as well takes
     /// this one for a second source playing, and its pause and play for this one would reach the other
     /// device. Android's media session shows it too, as remote playback: the volume keys and the output

@@ -494,7 +494,6 @@ fn pick_image(art: &RefCell<Art>, app: &AppHandle, covers: ModelRc<SharedString>
     image
 }
 
-#[cfg(any(test, target_os = "linux"))]
 pub(crate) fn mosaic(images: &[Image]) -> Option<Image> {
     use skia_safe::{AlphaType, ColorType, Data, FilterMode, ImageInfo, Paint, Rect, SamplingOptions};
     let side = SMALL_PX;
@@ -1159,11 +1158,7 @@ pub fn start(ui: &AppWindow, root: Arc<Root>, compositor: Compositor) -> Rc<RefC
         let (pick_art, pick_app) = (art.clone(), me.clone());
         let pick_compositor = compositor.clone();
         ui.on_pick_art(move |covers, _rev| pick_image(&pick_art, &pick_app, covers, |images| pick_compositor.mosaic(images)));
-        let mpris = nori_mpris::Mpris::for_app(crate::APP_ID).ok().map(Arc::new);
-        #[cfg(target_os = "windows")]
-        if let Some(m) = mpris.clone() {
-            compositor.on_window(move |hwnd| m.attach(hwnd));
-        }
+        let mpris = nori_mpris::Mpris::start(crate::APP_ID).ok().map(Arc::new);
         let plugged = crate::settings::Plugged { data: root.data().to_path_buf(), ..Default::default() };
         RefCell::new(App {
             ui: ui.as_weak(),
@@ -1344,15 +1339,12 @@ pub fn start(ui: &AppWindow, root: Arc<Root>, compositor: Compositor) -> Rc<RefC
             }
             a.follow();
         }));
-        #[cfg(target_os = "linux")]
         {
             let weak = ui.as_weak();
             a.compositor.on_mosaics_ready(move || {
                 if let Some(ui) = weak.upgrade() { ui.set_covers_rev(ui.get_covers_rev().wrapping_add(1)); }
             });
         }
-        ui.set_traffic_lights(cfg!(target_os = "macos"));
-        menu_actions(ui, &a.compositor);
         // Now Playing's lyrics: the line they are scrolled to sharp, the rest blurred by the compositor.
         let weak = ui.as_weak();
         a.compositor.set_focus_source(move || lyrics_focus(&weak.upgrade()?));
@@ -1408,29 +1400,6 @@ fn lyrics_focus(ui: &AppWindow) -> Option<Focus> {
     // The band where the line sung is now, moving with it as the lyrics scroll; a step a line of 44 px
     // text and its 36 px gap.
     Some(Focus { region: [x, 48.0, size.width - x - 100.0, size.height - 48.0 - 56.0], band_top: ui.get_full_lyric_top() - 8.0, band_h: ui.get_full_lyric_h() + 16.0, pitch: 90.0, raised: raised.into_iter().collect() })
-}
-
-/// Menu bar items do what the window's buttons and keys do.
-fn menu_actions(ui: &AppWindow, compositor: &Compositor) {
-    let on = |id: &str, f: fn(&AppWindow)| compositor.menu().action(id, to_main(ui, f));
-    on("toggle", |m| m.invoke_toggle());
-    on("next", |m| m.invoke_next());
-    on("previous", |m| m.invoke_previous());
-    on("shuffle", |m| m.invoke_toggle_shuffle());
-    on("repeat", |m| m.invoke_cycle_repeat());
-    on("home", |m| m.invoke_go(View::Home));
-    on("albums", |m| m.invoke_go(View::Albums));
-    on("artists", |m| m.invoke_go(View::Artists));
-    on("songs", |m| m.invoke_go(View::Songs));
-    on("search", |m| m.invoke_go(View::Search));
-    on("settings", |m| m.invoke_go(View::Settings));
-    on("queue", |m| m.set_inspector(if m.get_inspector() == Panel::Queue { Panel::None } else { Panel::Queue }));
-    on("lyrics", |m| m.set_inspector(if m.get_inspector() == Panel::Lyrics { Panel::None } else { Panel::Lyrics }));
-    on("full", |m| {
-        if m.get_has_song() {
-            m.set_full_player(!m.get_full_player());
-        }
-    });
 }
 
 /// The app is quitting: saves the volume and queue, stops the engine.

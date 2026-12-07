@@ -10,7 +10,7 @@ workspace_crate({'name': 'uniffi-bindgen',
  'registry': [{'label': '@crates//:uniffi-bindgen-kotlin-jni-0.32.1',
                'kind': 'normal',
                'macro': False,
-               'systems': ['macos', 'linux', 'android', 'ios', 'windows'],
+               'systems': ['linux', 'android', 'ios'],
                'profiles': ['tests']}],
  'resources': [],
  'aliases': {}})

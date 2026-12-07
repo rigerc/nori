@@ -34,17 +34,17 @@ class Features(unittest.TestCase):
 class Platforms(unittest.TestCase):
     def test_unknown_platform_conditions_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "target_arch"):
-            GENERATOR["applies"]('cfg(target_arch = "aarch64")', "macos")
+            GENERATOR["applies"]('cfg(target_arch = "aarch64")', "linux")
 
     def test_platform_conditions(self):
         cases = [
             ('cfg(any(target_os = "linux", target_os = "android"))', "android", True),
-            ('cfg(any(target_os = "linux", target_os = "android"))', "macos", False),
+            ('cfg(any(target_os = "linux", target_os = "android"))', "ios", False),
             ('cfg(all(target_os = "linux", target_env = "gnu"))', "linux", True),
             ('cfg(all(target_os = "linux", target_env = "gnu"))', "android", False),
-            ('cfg(unix)', "macos", True), ('cfg(unix)', "windows", False),
+            ('cfg(not(unix))', "android", False),
             ('cfg(not(target_os = "linux"))', "linux", False),
-            ('cfg(not(target_arch = "wasm32"))', "macos", True),
+            ('cfg(not(target_arch = "wasm32"))', "linux", True),
             ('cfg(all(target_arch = "wasm32", target_os = "unknown"))', "linux", False),
         ]
         for expression, system, expected in cases:

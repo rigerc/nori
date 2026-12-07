@@ -1315,7 +1315,6 @@ mod tests {
 
     /// Where the app database can't be made at all, the settings still open, in memory, and say so; the
     /// profiles' cores open the same database.
-    #[cfg(unix)]
     #[test]
     fn settings_that_cannot_be_written_open_in_memory() {
         use std::os::unix::fs::PermissionsExt;

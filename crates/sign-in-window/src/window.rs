@@ -23,7 +23,6 @@ pub(crate) const NO_TLS: &str = "no-tls";
 pub(crate) fn run(title: String, start: String, proxy: Option<SavedProxy>) -> ! {
     // WebKitGTK gets TLS from GIO's glib-networking module; without it (not installed, or GIO_MODULE_DIR
     // pointing elsewhere) a page shows only "TLS support is not available".
-    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))]
     {
         use gio::prelude::TlsBackendExt;
         if !gio::TlsBackend::default().supports_tls() {
@@ -64,9 +63,6 @@ pub(crate) fn run(title: String, start: String, proxy: Option<SavedProxy>) -> ! 
         Some(p) => builder.with_proxy_config(ProxyConfig::Socks5(ProxyEndpoint { host: proxy_host(&p), port: p.port.to_string() })),
         None => builder,
     };
-    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly")))]
-    let webview = builder.build(&window);
-    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))]
     let webview = {
         use tao::platform::unix::WindowExtUnix;
         use wry::WebViewBuilderExtUnix;

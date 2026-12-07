@@ -51,7 +51,6 @@ pub fn stderr_to(log: &Path) {
 }
 
 /// Makes `file` the process's stderr (fd 2), handing back the one it replaces.
-#[cfg(unix)]
 fn redirect_stderr(file: File) -> Option<File> {
     use std::os::fd::{AsRawFd, FromRawFd};
     // SAFETY: plain descriptor calls on descriptors this process owns; the file stays open as fd 2.
@@ -65,22 +64,6 @@ fn redirect_stderr(file: File) -> Option<File> {
     }
 }
 
-/// Makes `file` the process's standard error handle, which Rust's stderr looks up on each write, handing
-/// back the one it replaces.
-#[cfg(windows)]
-fn redirect_stderr(file: File) -> Option<File> {
-    use std::os::windows::io::{FromRawHandle, IntoRawHandle};
-    use windows_sys::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_ERROR_HANDLE};
-    // SAFETY: the standard handles belong to this process; the log's handle stays open as stderr.
-    unsafe {
-        let saved = GetStdHandle(STD_ERROR_HANDLE);
-        if saved.is_null() || saved as isize == -1 {
-            return None;
-        }
-        let log = file.into_raw_handle();
-        (SetStdHandle(STD_ERROR_HANDLE, log) != 0).then(|| File::from_raw_handle(saved))
-    }
-}
 
 /// Writes to the original stderr.
 fn to_terminal(text: &str) {

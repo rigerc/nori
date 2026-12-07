@@ -161,7 +161,6 @@ const LEVELING_BUDGET: std::time::Duration = std::time::Duration::from_millis(25
 
 /// A decider whose plugin is still being compiled keeps nori's answer: nothing it asks for waits for the
 /// compile. Its wasm is a pipe the test holds the plugin back with.
-#[cfg(unix)]
 #[test]
 fn a_decider_still_being_compiled_keeps_noris_answer() {
     use std::io::Write;

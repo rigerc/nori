@@ -308,12 +308,11 @@ impl nori_mpris::Controls for Handle {
             length_ms: song.duration as i64 * 1000,
             position_ms: now.position_now(),
             starred: now.song.as_ref().is_some_and(|s| self.starred(s, playback.mirrored())),
-            art: None,
             art_file: None,
         };
         let cover = self.media.as_ref().and_then(|m| m.cover.of(song.cover_art.as_deref()));
         if let Some(cover) = cover {
-            (shown.art, shown.art_file) = (cover.bytes, cover.path);
+            shown.art_file = cover.path;
         }
         shown
     }

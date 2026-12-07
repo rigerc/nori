@@ -56,48 +56,17 @@ pub fn open_in_browser_then(url: String, done: impl FnOnce(bool) + Send + 'stati
     crate::spawn("nori-browser", move || done(launch_browser(&url)));
 }
 
-#[cfg(not(windows))]
 fn launch_browser(url: &str) -> bool {
-    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    let mut command = std::process::Command::new(opener);
+    let mut command = std::process::Command::new("xdg-open");
     command.arg(url);
     browser_accepted(command)
 }
 
-#[cfg(not(windows))]
 fn browser_accepted(mut command: std::process::Command) -> bool {
     use std::process::Stdio;
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|status| status.success())
 }
 
-#[cfg(windows)]
-fn launch_browser(url: &str) -> bool {
-    use std::ptr::null;
-    use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
-    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-
-    if url.contains('\0') || !url.split_once("://").is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")) {
-        return false;
-    }
-    let wide: Vec<u16> = url.encode_utf16().chain([0]).collect();
-    let mut request = SHELLEXECUTEINFOW {
-        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC,
-        lpFile: wide.as_ptr(),
-        nShow: SW_SHOWNORMAL,
-        ..Default::default()
-    };
-    // The worker owns this COM apartment and the URL stays alive through the shell call.
-    unsafe {
-        if CoInitializeEx(null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32) < 0 {
-            return false;
-        }
-        let opened = ShellExecuteExW(&mut request) != 0;
-        CoUninitialize();
-        opened
-    }
-}
 
 /// What removing a profile leaves open.
 #[derive(Debug, PartialEq)]
@@ -216,10 +185,7 @@ impl Root {
             let _ = watched.plugins.set(Arc::downgrade(&host));
             // Watched only while an enabled plugin reaches devices or hears outputs connect (BlueZ and
             // IOBluetooth are how the desktop hears them); elsewhere plugins' Bluetooth is unsupported.
-            #[cfg(target_os = "linux")]
             host.use_bluetooth(Arc::new(crate::bluez::Bluez::new(Arc::downgrade(&host))), true);
-            #[cfg(target_os = "macos")]
-            host.use_bluetooth(Arc::new(crate::macbt::MacBluetooth::new(Arc::downgrade(&host))), true);
             let kinds = nori_core::providers::Kinds::with_plugins(host.clone());
             kinds.set_files(Arc::new(nori_core::local::Disk));
             Plugged { kinds, host, watched }
@@ -354,7 +320,6 @@ pub struct Watched {
     browsing: std::sync::Mutex<Option<Browsing>>,
     casts: std::sync::Mutex<Option<CastSeen>>,
     signs_in: std::sync::Mutex<Option<SignsIn>>,
-    #[cfg(target_os = "linux")]
     commands: std::sync::Mutex<Option<nori_mpris::Commands>>,
 }
 
@@ -537,7 +502,6 @@ impl nori_plugins::Client for Watched {
     fn wake(&self, _: Vec<nori_plugins::WakeEvent>) {}
     /// Linux: `fm.nori.Commands` on the session bus while any plugin has commands.
     fn commands(&self, commands: Vec<nori_plugins::Command>) {
-        #[cfg(target_os = "linux")]
         {
             let mut held = self.commands.lock().expect("not poisoned");
             *held = None;
@@ -551,8 +515,6 @@ impl nori_plugins::Client for Watched {
                 *held = nori_mpris::Commands::start(Box::new(run)).map_err(|e| nori_core::alog::info(&format!("plugin commands: {e}"))).ok();
             }
         }
-        #[cfg(not(target_os = "linux"))]
-        let _ = commands;
     }
     /// A desktop's screen is on while it runs.
     fn watch_screen(&self, _: bool) {}
@@ -706,7 +668,6 @@ mod tests {
         assert_eq!(alone("closed.db"), 1);
     }
 
-    #[cfg(unix)]
     #[test]
     fn browser_open_checks_the_launch_and_exit_status() {
         use std::process::Command;

@@ -2,15 +2,10 @@
 """Verify packaged clients load on their native platform."""
 import argparse
 import hashlib
-import platform
-import plistlib
 import subprocess
 import sys
 import tempfile
-import zipfile
 from pathlib import Path
-
-import dmg
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("output", type=Path)
@@ -29,25 +24,6 @@ for archive in output.glob("*.tar.gz"):
         root = next(Path(directory).iterdir())
         client = "cli" if archive.name.startswith("nori-cli-") else "desktop"
         binary = root / f"nori-{client}"
-        if platform.system() == "Darwin":
-            if client == "desktop":
-                bundle = root / "nori.app"
-                info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
-                binary = bundle / "Contents/MacOS" / info["CFBundleExecutable"]
-                subprocess.run(["codesign", "--verify", "--strict", str(bundle)], check=True)
-            else:
-                subprocess.run(["codesign", "--verify", "--strict", str(binary)], check=True)
-            if not dmg.runs_here(binary):
-                print(f"Verified {archive.name} without running it")
-                continue
-        result = subprocess.run([str(binary), "--help"], capture_output=True, text=True)
-        assert f"usage: nori-{client}" in result.stdout + result.stderr, result.stderr
-        print(f"Verified {archive.name}")
-for archive in output.glob("*.zip"):
-    with tempfile.TemporaryDirectory(prefix="nori-package-check-") as directory:
-        zipfile.ZipFile(archive).extractall(directory)
-        client = "cli" if archive.name.startswith("nori-cli-") else "desktop"
-        binary = next(Path(directory).iterdir()) / f"nori-{client}.exe"
         result = subprocess.run([str(binary), "--help"], capture_output=True, text=True)
         assert f"usage: nori-{client}" in result.stdout + result.stderr, result.stderr
         print(f"Verified {archive.name}")
@@ -55,6 +31,3 @@ for deb in output.glob("*.deb"):
     subprocess.run(["dpkg-deb", "--info", str(deb)], check=True)
     dependencies = subprocess.check_output(["dpkg-deb", "--field", str(deb), "Depends"], text=True)
     assert dependencies.strip(), deb
-
-for image in output.glob("*.dmg"):
-    dmg.verify(image)

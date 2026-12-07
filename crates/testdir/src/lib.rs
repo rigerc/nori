@@ -24,7 +24,7 @@ impl TempDir {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
-        let dir = base().join(format!("nori-{prefix}-{}-{n}-{nanos}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("nori-{prefix}-{}-{n}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&dir)
             .unwrap_or_else(|e| panic!("a test directory at {}: {e}", dir.display()));
         TempDir(dir)
@@ -35,15 +35,6 @@ impl TempDir {
     }
 }
 
-/// Where test directories go: the system's temp directory, but `/tmp` on macOS, whose per-user one is long
-/// enough that a Unix socket a test makes in it runs past the 104 bytes macOS allows a socket's path.
-fn base() -> PathBuf {
-    if cfg!(target_os = "macos") {
-        PathBuf::from("/tmp")
-    } else {
-        std::env::temp_dir()
-    }
-}
 
 impl Deref for TempDir {
     type Target = Path;

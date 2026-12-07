@@ -11,8 +11,6 @@
 #   tools/release.sh --no-test          skip cargo test first
 #   tools/release.sh --check-notes      only check this version's CHANGELOG.md section and Flatpak files (a beta needs neither)
 #   tools/release.sh --no-hosts        build no desktop and CLI packages (those built already still go)
-#   tools/release.sh --allow-untested-macos  acknowledge skipped Mac execution checks on Linux
-#   tools/release.sh --docker-macos     build Mac packages in Docker even on a Mac
 #   tools/release.sh --beta             a beta (0.5.2-beta.1) without asking: a GitHub prerelease, offered in
 #                                       the app only to those who turned on Beta updates. Its notes are the
 #                                       changes since the previous beta (or release), linking that beta,
@@ -79,9 +77,7 @@ while [ $# -gt 0 ]; do
     --beta) BETA=1 ;;
     --from) FROM="$2"; shift ;;
     --check-notes) CHECK_NOTES=1 ;;
-    --allow-untested-macos) HOST_FLAGS+=(--allow-untested-macos) ;;
-    --docker-macos) HOST_FLAGS+=(--docker-macos) ;;
-    -h|--help) sed -n 2,43p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,41p "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -258,11 +254,10 @@ apks_built() {
   local apk
   for apk in "${apks[@]}"; do [ -f "$out/$apk" ] || return 1; done
 }
-HOST_PLATFORMS="macos-aarch64 macos-x86_64 linux-aarch64 linux-x86_64"
+HOST_PLATFORMS="linux-aarch64 linux-x86_64"
 if [ -z "$FROM" ]; then
 if [ "$HOSTS" = 1 ]; then
   "$tooling/tools/host-release.sh" --preflight ${HOST_FLAGS[@]+"${HOST_FLAGS[@]}"}
-  HOST_FLAGS+=(--allow-untested-macos)
 fi
 # --- signing key ----------------------------------------------------------------
 # Every build before 0.3.2 was signed with this machine's Android debug key, and a phone only updates
@@ -306,8 +301,7 @@ if [ -n "$dirty" ] || [ "$(cat "$out/.commit" 2>/dev/null)" != "$built_for" ]; t
 fi
 
 # The steps run in lanes side by side, each lane one step after another: the tests and then the APK
-# (this checkout's target directory); the Mac packages (a target directory of their own, so neither waits
-# for the other's lock); the Linux packages (Docker). Shipping builds spend most of their
+# (this checkout's target directory); the Linux packages (Docker). Shipping builds spend most of their
 # time in fat LTO on one core, so the lanes share the machine instead of waiting in a row. Each step's
 # output goes to $out/logs/<step>.log; what failed is said when every lane is done. Steps chain with &&:
 # a function run as a condition does not stop at a failing command.
@@ -354,19 +348,14 @@ lane_android() {
   fi
   apks_built || step apk build_apk || true
 }
-lane_mac() {
-  CARGO_TARGET_DIR="$PWD/target/hosts" build_hosts macos-aarch64 macos-x86_64
-}
 lane_docker() {
   build_hosts linux-aarch64 linux-x86_64
 }
 lane_android &
 android=$!
-lane_mac &
-mac=$!
 lane_docker &
 docker=$!
-wait $android $mac $docker || true
+wait $android $docker || true
 if [ "$RUN_TESTS" = 1 ] && [ ! -f "$out/.tested" ]; then die "the tests failed: $logs/tests.log"; fi
 fi
 
@@ -446,7 +435,7 @@ if [ -n "$branch" ]; then git push origin "$branch"; fi
 git push origin "v$version"
 
 host_assets=()
-while IFS= read -r asset; do host_assets+=("$asset"); done < <(find "$out" -type f \( -name 'nori-desktop-*' -o -name 'nori-desktop_*' -o -name 'nori-cli-*' -o -name 'nori-cli_*' -o -name 'SHA256SUMS-macos-*' -o -name 'SHA256SUMS-linux-*' -o -name 'SHA256SUMS-windows-*' \))
+while IFS= read -r asset; do host_assets+=("$asset"); done < <(find "$out" -type f \( -name 'nori-desktop-*' -o -name 'nori-desktop_*' -o -name 'nori-cli-*' -o -name 'nori-cli_*' -o -name 'SHA256SUMS-linux-*' \))
 if [ "$existing" = 1 ]; then
   echo "==> adding the files to the release"
   gh release upload "v$version" "${apks[@]/#/$out/}" "$out/SHA256SUMS" ${host_assets[@]+"${host_assets[@]}"} --clobber

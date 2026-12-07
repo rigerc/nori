@@ -34,8 +34,6 @@ FLATPAK_MANIFEST = ROOT / "packaging/flatpak" / f"{APP_ID}.yml"
 SKIA_TARGETS = {
     "x86_64-linux": ("x86_64-unknown-linux-gnu", "ganesh-gl-jpegd-jpege-pdf-vulkan"),
     "aarch64-linux": ("aarch64-unknown-linux-gnu", "ganesh-gl-jpegd-jpege-pdf-vulkan"),
-    "x86_64-darwin": ("x86_64-apple-darwin", "ganesh-gl-jpegd-jpege-metal-pdf"),
-    "aarch64-darwin": ("aarch64-apple-darwin", "ganesh-gl-jpegd-jpege-metal-pdf"),
 }
 
 

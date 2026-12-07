@@ -1,6 +1,5 @@
 {
   lib,
-  stdenv,
   rustPlatform,
   pkg-config,
   makeWrapper,
@@ -41,30 +40,26 @@ rustPlatform.buildRustPackage {
   nativeBuildInputs = [
     pkg-config
   ]
-  ++ lib.optionals (stdenv.hostPlatform.isLinux && withSignInWindow) [
+  ++ lib.optionals withSignInWindow [
     wrapGAppsHook3
   ]
-  ++ lib.optionals (stdenv.hostPlatform.isLinux && !withSignInWindow) [
+  ++ lib.optionals (!withSignInWindow) [
     makeWrapper
   ];
 
   buildInputs = [
     sqlite
+    alsa-lib
   ]
-  ++ lib.optionals stdenv.hostPlatform.isLinux (
-    [
-      alsa-lib
-    ]
-    ++ lib.optionals withSignInWindow [
-      dbus
-      glib
-      glib-networking
-      gtk3
-      libsoup_3
-      libx11
-      webkitgtk_4_1
-    ]
-  );
+  ++ lib.optionals withSignInWindow [
+    dbus
+    glib
+    glib-networking
+    gtk3
+    libsoup_3
+    libx11
+    webkitgtk_4_1
+  ];
 
   env = {
     RUSTC_WRAPPER = "";
@@ -82,14 +77,14 @@ rustPlatform.buildRustPackage {
     install -Dm644 LICENSE "$out/share/licenses/nori-cli/LICENSE"
   '';
 
-  preFixup = lib.optionalString (stdenv.hostPlatform.isLinux && withSignInWindow) ''
+  preFixup = lib.optionalString withSignInWindow ''
     gappsWrapperArgs+=(
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ libpulseaudio ]}
       --prefix PATH : ${lib.makeBinPath [ xdg-utils ]}
     )
   '';
 
-  postFixup = lib.optionalString (stdenv.hostPlatform.isLinux && !withSignInWindow) ''
+  postFixup = lib.optionalString (!withSignInWindow) ''
     wrapProgram "$out/bin/nori-cli" \
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ libpulseaudio ]} \
       --prefix PATH : ${lib.makeBinPath [ xdg-utils ]}
@@ -105,7 +100,7 @@ rustPlatform.buildRustPackage {
 
   meta = common.meta // {
     description = "Terminal music player for Navidrome, Subsonic, YouTube Music, SoundCloud and local files";
-    platforms = lib.platforms.linux ++ lib.platforms.darwin;
+    platforms = lib.platforms.linux;
     mainProgram = "nori-cli";
   };
 }

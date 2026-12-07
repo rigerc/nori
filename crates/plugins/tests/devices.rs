@@ -25,7 +25,7 @@ struct Fake {
     devices: Vec<BtDevice>,
     /// Those connecting after the host asked.
     later: Mutex<Vec<BtDevice>>,
-    /// The platform tells of connected devices as soon as it is watched, as macOS does.
+    /// Whether the platform tells of connected devices as soon as it is watched.
     tells_at_once: bool,
     watching: Mutex<Vec<bool>>,
     /// Links opened: (link, device, what).

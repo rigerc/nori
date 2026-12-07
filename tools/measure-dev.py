@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Time a development command and sample host compiler/JVM/emulator CPU (macOS)."""
+"""Time a development command and sample host compiler/JVM/emulator CPU."""
 import argparse
 import json
 import os

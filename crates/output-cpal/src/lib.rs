@@ -5,9 +5,6 @@
 //! The engine is told the current device on open and when the system moves the default stream
 //! (not reported on ALSA).
 
-#[cfg(target_os = "macos")]
-mod macos;
-#[cfg(target_os = "linux")]
 mod pulse;
 
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -94,10 +91,7 @@ fn describe(device: &Device) -> Option<nori_engine::Device> {
         (_, DeviceType::Dock) => OutputKind::Line,
         _ => OutputKind::Other,
     };
-    #[cfg(target_os = "macos")]
-    let kind = macos::kind_of(d.name()).unwrap_or(kind);
     let device = nori_engine::Device { kind, name: d.name().to_string() };
-    #[cfg(target_os = "linux")]
     if device.name == SYSTEM_DEFAULT {
         return Some(system_output().unwrap_or(device));
     }
@@ -105,11 +99,9 @@ fn describe(device: &Device) -> Option<nori_engine::Device> {
 }
 
 /// What cpal calls ALSA's default, whichever sound card the sound server plays on.
-#[cfg(target_os = "linux")]
 const SYSTEM_DEFAULT: &str = "Default Audio Device";
 
 /// The sound server's default sink: what the music really plays on. Asked as an output opens.
-#[cfg(target_os = "linux")]
 fn system_output() -> Option<nori_engine::Device> {
     if let Some((name, description)) = pulse::default_sink() {
         return Some(describe_sink(&name, &description));
@@ -123,14 +115,12 @@ fn system_output() -> Option<nori_engine::Device> {
 
 /// Sink `name` of what `pactl list sinks` said, as an output: its description without the profile's
 /// words, its kind from the name's bus.
-#[cfg(any(target_os = "linux", test))]
 fn sink(sinks: &str, name: &str) -> Option<nori_engine::Device> {
     let lines = sinks.lines().map(str::trim);
     let description = lines.skip_while(|l| l.strip_prefix("Name: ") != Some(name)).find_map(|l| l.strip_prefix("Description: "))?;
     Some(describe_sink(name, description))
 }
 
-#[cfg(any(target_os = "linux", test))]
 fn describe_sink(name: &str, description: &str) -> nori_engine::Device {
     let bare = [" Analog ", " Digital ", " Pro"].iter().fold(description, |d, profile| d.split(profile).next().unwrap_or(d));
     let kind = match () {

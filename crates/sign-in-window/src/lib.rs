@@ -15,7 +15,6 @@ use nori_core::settings::ServerKind;
 mod window;
 
 /// WebKitGTK's switch for its GPU-buffer renderer; set by the user, theirs stands.
-#[cfg(target_os = "linux")]
 const WEBKIT_DMABUF: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
 
 /// The window, when this process was started as one: call first thing in `main`. Returns otherwise.
@@ -46,10 +45,9 @@ pub enum NoWindow {
     NoTls,
 }
 
-/// Whether a window through `proxy` is refused here: no web view takes a proxy's login, and WKWebView
-/// takes a proxy at all only from macOS 14 (wry's `mac-proxy`), while nori runs from macOS 11.
+/// Whether a window through `proxy` is refused here: no web view takes a proxy's login.
 fn refused(proxy: Option<&SavedProxy>) -> Option<NoWindow> {
-    proxy.is_some_and(|p| p.login.is_some() || cfg!(target_os = "macos")).then_some(NoWindow::ProxyUnsupported)
+    proxy.is_some_and(|p| p.login.is_some()).then_some(NoWindow::ProxyUnsupported)
 }
 
 impl SignInWindow {
@@ -74,7 +72,6 @@ impl SignInWindow {
         // WebKitGTK hands the page's frames to the window as GPU buffers, which fail silently where its
         // graphics libraries do not fit the system's driver (an AppImage's bundled ones, NVIDIA's): the
         // window stays blank. Shared memory works with every driver, and a sign-in page costs nothing to draw.
-        #[cfg(target_os = "linux")]
         if std::env::var_os(WEBKIT_DMABUF).is_none() {
             window.env(WEBKIT_DMABUF, "1");
         }
@@ -139,14 +136,13 @@ mod tests {
         assert_eq!(read_window(&b"ready\nhttps://a.example\tSID=abc\n"[..], signed_in), Ok(Some("SID=abc".into())));
     }
 
-    /// A proxy with a login is refused everywhere (no web view takes one); one without, only on macOS.
+    /// A proxy with a login is refused (no web view takes one); one without is not.
     #[test]
     fn a_proxy_is_refused_where_the_web_view_cannot_use_it() {
         let proxy = |login: Option<ProxyLogin>| SavedProxy { host: "proxy.example".into(), port: 1080, login };
         let with_login = proxy(Some(ProxyLogin { user: "u".into(), password: "p".into() }));
-        let bare = if cfg!(target_os = "macos") { Some(NoWindow::ProxyUnsupported) } else { None };
         assert_eq!(refused(Some(&with_login)), Some(NoWindow::ProxyUnsupported));
-        assert_eq!(refused(Some(&proxy(None))), bare);
+        assert_eq!(refused(Some(&proxy(None))), None);
         assert_eq!(refused(None), None);
     }
 }

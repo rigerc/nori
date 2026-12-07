@@ -4807,7 +4807,6 @@ dependencies = [
  "rqrr",
  "serde_json",
  "unicode-width",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4891,7 +4890,6 @@ dependencies = [
  "i-slint-core",
  "i-slint-renderer-skia",
  "libc",
- "muda",
  "naga",
  "nori-core",
  "nori-covers",
@@ -4905,9 +4903,6 @@ dependencies = [
  "nori-plugins",
  "nori-sign-in-window",
  "nori-testdir",
- "objc2 0.6.4",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
  "openh264",
  "parking_lot",
  "png",
@@ -4918,7 +4913,6 @@ dependencies = [
  "skia-safe",
  "slint",
  "smithay-clipboard",
- "wgpu",
  "winit",
  "x11rb",
 ]
@@ -4973,10 +4967,8 @@ version = "1.3.1-beta.3"
 dependencies = [
  "async-io",
  "async-trait",
- "dispatch2",
  "futures-lite",
  "futures-util",
- "image-webp",
  "libc",
  "mdns-sd",
  "nori-core",
@@ -4992,16 +4984,9 @@ dependencies = [
  "nori-tasks",
  "nori-testdir",
  "nori-time",
- "objc2 0.6.4",
- "objc2-core-bluetooth",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
- "objc2-io-bluetooth",
  "parking_lot",
  "png",
  "serde",
- "windows 0.62.2",
- "windows-sys 0.61.2",
  "zbus",
 ]
 
@@ -5099,18 +5084,8 @@ dependencies = [
 name = "nori-mpris"
 version = "1.3.1-beta.3"
 dependencies = [
- "block2 0.6.2",
- "dispatch2",
  "futures-lite",
- "nori-model",
  "nori-testdir",
- "objc2 0.6.4",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
- "objc2-media-player",
- "windows 0.62.2",
- "windows-core 0.62.2",
  "zbus",
 ]
 
@@ -5134,8 +5109,6 @@ version = "1.3.1-beta.3"
 dependencies = [
  "cpal",
  "nori-engine",
- "objc2-core-audio",
- "objc2-core-foundation",
  "parking_lot",
 ]
 
@@ -5229,7 +5202,6 @@ dependencies = [
  "wasmparser 0.261.0",
  "wasmtime",
  "webpki-roots",
- "windows-sys 0.61.2",
  "wit-parser 0.239.0",
  "zip",
 ]
@@ -5270,7 +5242,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "uniffi",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5586,9 +5557,7 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2"
 dependencies = [
- "block2 0.6.2",
  "dispatch2",
- "libc",
  "objc2 0.6.4",
  "objc2-core-audio-types",
  "objc2-core-foundation",
@@ -5603,18 +5572,6 @@ checksum = "5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c"
 dependencies = [
  "bitflags 2.13.2",
  "objc2 0.6.4",
-]
-
-[[package]]
-name = "objc2-core-bluetooth"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79b30b9eacc37434a61377866f68b27acef9fa5496f25cc9ca8b2549032e0394"
-dependencies = [
- "bitflags 2.13.2",
- "dispatch2",
- "objc2 0.6.4",
- "objc2-foundation 0.3.2",
 ]
 
 [[package]]
@@ -5763,17 +5720,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "objc2-io-bluetooth"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "558b52e7b77f6a68e1e2cc700ff2266779ede47bacb260a33d363b9a623cc761"
-dependencies = [
- "objc2 0.6.4",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
-]
-
-[[package]]
 name = "objc2-io-surface"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5794,20 +5740,6 @@ dependencies = [
  "objc2 0.5.2",
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
-]
-
-[[package]]
-name = "objc2-media-player"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "85f2a98483f6e76313cb85a5a185eaa3cda86a177b13a8852d56cbd0085bf635"
-dependencies = [
- "bitflags 2.13.2",
- "block2 0.6.2",
- "objc2 0.6.4",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
 ]
 
 [[package]]

@@ -382,8 +382,8 @@ Some sections need more than the emulator:
 - `plugins` serves a plugin repo from this computer. It takes orbit and the showcase from
   `nori-dev-plugins/dist` beside this checkout (or `NORI_DEV_PLUGINS_DIST`), and the official plugins
   from `nori-plugins/dist` (or `NORI_PLUGINS_DIST`).
-- `remote` resolves the terminal app's live mDNS announcement. It uses `dns-sd` on macOS and Python's
-  zeroconf on Linux. `python3 tools/test-mdns.py` checks that a stale announcement is rejected.
+- `remote` resolves the terminal app's live mDNS announcement. It uses Python's
+  zeroconf. `python3 tools/test-mdns.py` checks that a stale announcement is rejected.
 - `group-headers` starts two `tools/header-proxy.py` in front of the local Navidrome, on free ports. One
   lets through only requests with the header `X-Nori-Verify: secret`; the other refuses any request with it.
   Their logs are `build/e2e/<serial>/group-headers-h.log` and `group-headers-p.log`.
@@ -438,7 +438,7 @@ cargo test -j4 -p nori-desktop
 The rendering tests need a GPU:
 
 ```sh
-cargo test -j4 -p nori-desktop compositor::tests:: -- --nocapture                         # macOS, Metal
+cargo test -j4 -p nori-desktop compositor::tests:: -- --nocapture                         # X11 and OpenGL
 DISPLAY=:0 cargo test -j4 -p nori-desktop layers_resize_without_losing_pixels_or_blur -- --ignored  # Linux
 ```
 
@@ -446,7 +446,7 @@ On Linux, run it on the native driver, because VirtualGL can leave enlarged regi
 
 ### Drive the running desktop app
 
-To drive a running desktop app from a script, build it with the `test-control` feature (Linux and macOS):
+To drive a running desktop app from a script, build it with the `test-control` feature (Linux):
 
 ```sh
 cargo build -j4 -p nori-desktop --features test-control
@@ -496,6 +496,6 @@ To measure the desktop app's CPU, heap and GPU, see [Desktop profiling](desktop-
 | `python3 tools/test-release.py` | A release handoff works without a compiler or key, and fails on changed artifacts |
 | `python3 -m unittest discover -s tools/bazel -p 'test_*.py'` | The Bazel BUILD generator |
 | `actionlint .github/workflows/*.yml` | The workflow files |
-| `python3 tools/host-release/check.py <output>` | On macOS, the signatures of Mac packages built on Linux, and that they run |
+| `python3 tools/host-release/check.py <output>` | A release's packages: their signatures, contents, and that they run |
 
 `tools/host-release/check.py --checksums-only` checks the files without running them.
