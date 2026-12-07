@@ -1,6 +1,4 @@
 //! nori's Slint desktop client over the core and nori-engine; this crate only draws and forwards input.
-// A window of its own on Windows, with no console behind it.
-#![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod app;
 mod compositor;
@@ -13,7 +11,6 @@ mod i18n_gen;
 mod icon;
 mod look;
 mod lyrics;
-mod menu;
 mod motion;
 mod session;
 mod settings;

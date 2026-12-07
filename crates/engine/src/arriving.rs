@@ -233,7 +233,6 @@ fn decode(pipe: Arc<Pipe>, hint: Option<String>, mut heard: Box<dyn Heard>) {
 
 /// Lowers the calling thread to the lowest priority.
 pub(crate) fn lower_priority() {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
     // SAFETY: a plain syscall; on Linux PRIO_PROCESS with 0 is the calling thread.
     unsafe {
         libc::setpriority(libc::PRIO_PROCESS, 0, 19);
@@ -268,7 +267,6 @@ pub fn give_memory_back() {
 /// The calling thread's CPU time, ms, where available.
 #[cfg(feature = "core")]
 pub(crate) fn thread_cpu_ms() -> Option<u64> {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
         // SAFETY: clock_gettime writes the timespec it is given.

@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SYSTEMS = ("macos", "linux", "android", "ios", "windows")
+SYSTEMS = ("linux", "android", "ios")
 # Test targets only Cargo runs: they read files from across the whole checkout, which Bazel's sandbox does not hold,
 # or run Cargo itself.
 CARGO_ONLY_TESTS = {"checkout", "credits_shipped"}
@@ -21,8 +21,7 @@ def applies(expression, system):
         raise ValueError(f"unsupported Cargo condition: {expression}")
     tokens = iter(re.findall(r'"(?:[^"\\]|\\.)*"|\w+|[=(),]', expression))
     current = next(tokens, None)
-    values = {"target_os": system, "target_env": "gnu" if system == "linux" else "msvc" if system == "windows" else "",
-              "unix": system != "windows", "windows": system == "windows"}
+    values = {"target_os": system, "target_env": "gnu" if system == "linux" else "", "unix": True, "windows": False}
 
     def parse():
         nonlocal current

@@ -11,10 +11,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PLATFORMS = ("macos-aarch64", "macos-x86_64", "linux-aarch64", "linux-x86_64", "windows-x86_64")
-# Windows packages build only on a Windows worker (CI); the others here too, natively or in Docker.
-LOCAL = tuple(p for p in PLATFORMS if not p.startswith("windows-"))
-ARCHES = {"arm64": "aarch64", "aarch64": "aarch64", "ARM64": "aarch64", "x86_64": "x86_64", "AMD64": "x86_64"}
+PLATFORMS = ("linux-aarch64", "linux-x86_64")
+ARCHES = {"aarch64": "aarch64", "x86_64": "x86_64"}
 
 
 def run(*args, **kwargs):
@@ -22,67 +20,20 @@ def run(*args, **kwargs):
     subprocess.run([str(arg) for arg in args], check=True, **kwargs)
 
 
-def confirm_cross_tests(allowed):
-    print("The Linux cross-builder can compile macOS packages, but cannot run Mac rendering tests or execute the Mac apps.", flush=True)
-    if allowed:
-        return
-    if not sys.stdin.isatty():
-        raise SystemExit("Use --allow-untested-macos to acknowledge these skipped checks on a worker.")
-    if input("Build macOS packages with these checks skipped? [y/N] ").strip().lower() not in ("y", "yes"):
-        raise SystemExit("macOS cross-build canceled")
-
-
-def macos_container(workspace, output, target_platform, jobs, package_only):
-    run("docker", "build", "--build-arg", f"NORI_UID={os.getuid()}", "--build-arg", f"NORI_GID={os.getgid()}",
-        "-f", ROOT / "tools/host-release/Dockerfile.macos", "-t", "nori-macos-build", ROOT / "tools/host-release")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    run("docker", "run", "--rm", "--init",
-        "--mount", f"type=bind,source={workspace},target=/workspace,readonly",
-        "--mount", f"type=bind,source={ROOT},target=/tooling,readonly",
-        "--mount", f"type=bind,source={output.parent},target=/output",
-        "--mount", "type=volume,source=nori-macos-cache,target=/cache",
-        "--env", "CARGO_HOME=/cache/cargo", "--env", "CARGO_TARGET_DIR=/cache/target",
-        "--env", "NORI_SUPPORT_URL", "--env", "NORI_STRIPE_KEY",
-        "--workdir", "/workspace", "nori-macos-build",
-        "python3", "/tooling/tools/host-release/build.py", "--cross-macos", "--platform", target_platform,
-        "--workspace", "/workspace", "--output", "/output", "--jobs", str(jobs),
-        *(["--package-only"] if package_only else []))
-
-
-def cross_macos(workspace, output, target_platform, jobs, package_only):
-    arch = target_platform.split("-", 1)[1]
-    target = f"{arch}-apple-darwin"
-    key = target.replace("-", "_")
-    environment = dict(os.environ, RUSTC_WRAPPER="", NORI_MACOS_TARGET=target)
-    environment.update({f"CARGO_TARGET_{key.upper()}_LINKER": "macos-cc",
-                        f"CC_{key}": "macos-cc", f"CXX_{key}": "macos-cxx", f"AR_{key}": "llvm-ar"})
-    binaries = Path(environment["CARGO_TARGET_DIR"]) / target / "dist"
-    if not package_only:
-        run("cargo", "build", "--locked", "--profile", "dist", f"-j{jobs}", "--target", target,
-            "-p", "nori-cli", "-p", "nori-desktop", cwd=workspace, env=environment)
-    version = re.search(r'^version = "([^"]+)"', (workspace / "Cargo.toml").read_text(), re.M).group(1)
-    run(sys.executable, ROOT / "tools/host-release/package.py", "--binaries", binaries,
-        "--version", version, "--system", "macos", "--arch", arch, "--output", output, env=environment)
-    run(sys.executable, ROOT / "tools/host-release/check.py", "--checksums-only", output, env=environment)
-
-
 def native(workspace, output, target_platform, jobs, test, package_only, target_dir, binaries=None, compile_into=None,
            flatpak="with"):
     """Builds and packages `target_platform` on this worker. `compile_into`: only compiles, cross-compiling a
     Linux of another architecture, and leaves the binaries there; `binaries`: packages those instead.
     `flatpak`: "with" the other packages, "without" it, or "only" it (for another architecture too)."""
-    system, arch = target_platform.split("-", 1)
-    current = {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}[platform.system()]
+    arch = target_platform.split("-", 1)[1]
     cross = arch != ARCHES[platform.machine()]
-    if system != current or (system == "linux" and cross and compile_into is None and flatpak != "only"):
+    if platform.system() != "Linux" or (cross and compile_into is None and flatpak != "only"):
         raise SystemExit(f"{target_platform} requires a matching native worker")
     environment = dict(os.environ)
     target_dir = Path(environment.get("CARGO_TARGET_DIR", target_dir)).resolve()
     environment["CARGO_TARGET_DIR"] = str(target_dir)
-    target = None
+    target = f"{arch}-unknown-linux-gnu" if cross else None
     if cross:
-        target = f"{arch}-apple-darwin" if system == "macos" else f"{arch}-unknown-linux-gnu"
-    if cross and system == "linux":
         gnu = f"{arch}-linux-gnu"
         variable = target.replace("-", "_")
         environment.update({f"CARGO_TARGET_{variable.upper()}_LINKER": f"{gnu}-gcc", f"CC_{variable}": f"{gnu}-gcc",
@@ -91,10 +42,8 @@ def native(workspace, output, target_platform, jobs, test, package_only, target_
     cargo_target = ["--target", target] if target else []
     built = target_dir / target / "dist" if target else target_dir / "dist"
     if not package_only:
-        if target and system == "macos":
-            run("rustup", "target", "add", target)
-        # The Mac's code is tested by the release's workspace tests; Linux's own (MPRIS, ALSA, X11) only here.
-        if test and system == "linux" and not cross:
+        # Linux's own code (MPRIS, ALSA, X11) is tested only here.
+        if test and not cross:
             run("cargo", "test", "--locked", f"-j{jobs}", "-p", "nori-cli", "-p", "nori-desktop", "-p", "nori-mpris",
                 "-p", "nori-output-cpal", "--", "--test-threads=1", cwd=workspace, env=environment)
         run("cargo", "build", "--locked", "--profile", "dist", f"-j{jobs}", *cargo_target,
@@ -112,8 +61,7 @@ def native(workspace, output, target_platform, jobs, test, package_only, target_
         return
     run(sys.executable, ROOT / "tools/host-release/package.py", "--binaries", binaries,
         "--version", version, "--arch", arch, "--output", output, env=environment)
-    if system == "linux":
-        run(*linux, *(["--only", "appimage"] if flatpak == "without" else []), env=environment)
+    run(*linux, *(["--only", "appimage"] if flatpak == "without" else []), env=environment)
     run(sys.executable, ROOT / "tools/host-release/check.py", output, env=environment)
 
 
@@ -165,25 +113,15 @@ def main():
     parser.add_argument("--jobs", type=int, choices=range(1, 5), default=min(4, int(os.environ.get("CARGO_BUILD_JOBS", "4"))))
     parser.add_argument("--no-test", action="store_true")
     parser.add_argument("--package-only", action="store_true", help="package already built binaries and verify them")
-    parser.add_argument("--docker-macos", action="store_true", help="cross-compile macOS in Docker, including on a Mac")
-    parser.add_argument("--allow-untested-macos", action="store_true", help="acknowledge skipped macOS execution checks on Linux")
-    parser.add_argument("--preflight", action="store_true", help="check requirements and confirm skipped checks before building")
-    parser.add_argument("--cross-macos", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--preflight", action="store_true", help="check requirements before building")
     parser.add_argument("--compile-into", help=argparse.SUPPRESS)
     parser.add_argument("--binaries", help=argparse.SUPPRESS)
     parser.add_argument("--flatpak", choices=("with", "without", "only"), default="with", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    selected = args.platforms or list(LOCAL)
+    selected = args.platforms or list(PLATFORMS)
     if args.native and not args.platforms:
         parser.error("--native requires --platform")
-    cross_platforms = {p for p in selected if p.startswith("macos-") and
-                       (args.docker_macos or platform.system() != "Darwin" or
-                        ARCHES[platform.machine()] == "x86_64" and p.endswith("aarch64"))}
-    if not args.cross_macos and cross_platforms:
-        if args.native:
-            parser.error("this Mac target needs the Linux Docker cross-builder; omit --native")
-        confirm_cross_tests(args.allow_untested_macos)
-    if not args.native and not args.cross_macos and (cross_platforms or any(p.startswith("linux-") for p in selected)) and not shutil.which("docker"):
+    if not args.native and not shutil.which("docker"):
         parser.error("local cross-platform packages need Docker")
     if args.preflight:
         return
@@ -197,11 +135,7 @@ def main():
             run("tar", "-xf", "-", "-C", workspace, input=archive)
         for target_platform in selected:
             target_output = output / target_platform
-            if args.cross_macos:
-                cross_macos(workspace, target_output, target_platform, args.jobs, args.package_only)
-            elif target_platform in cross_platforms:
-                macos_container(workspace, target_output, target_platform, args.jobs, args.package_only)
-            elif args.native or target_platform.startswith(("macos-", "windows-")):
+            if args.native:
                 native(workspace, target_output, target_platform, args.jobs, not args.no_test, args.package_only, target_dir,
                        args.binaries, args.compile_into, args.flatpak)
             else:

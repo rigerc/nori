@@ -1,5 +1,5 @@
 fn main() {
-    // Only a few std widgets are used (text fields, scroll bars); cupertino suits both macOS and Linux. Its
+    // Only a few std widgets are used (text fields, scroll bars); cupertino suits the desktop. Its
     // light or dark palette follows `Theme.dark`.
     let config = slint_build::CompilerConfiguration::new().with_style("cupertino".into());
     // Element names in debug builds, for tests that find elements by their component.

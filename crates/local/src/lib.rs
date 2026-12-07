@@ -120,14 +120,11 @@ pub trait Files: Send + Sync {
     }
 }
 
-/// This computer's Music folder: the XDG one on Linux and the BSDs (`XDG_MUSIC_DIR`, else
-/// `user-dirs.dirs`), else Music in the home folder (macOS, Windows).
+/// This computer's Music folder: the XDG one (`XDG_MUSIC_DIR`, else `user-dirs.dirs`), else Music in the
+/// home folder.
 pub fn music_folder() -> Option<String> {
     let env = |name| std::env::var(name).ok().filter(|v| !v.is_empty());
-    let home = env(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
-    if cfg!(any(windows, target_os = "macos")) {
-        return Some(Path::new(&home).join("Music").to_string_lossy().into_owned());
-    }
+    let home = env("HOME")?;
     if let Some(dir) = env("XDG_MUSIC_DIR") {
         return Some(dir);
     }

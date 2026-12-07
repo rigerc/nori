@@ -1,7 +1,6 @@
 //! Pipes over the test plugin (fixture/src/pipes.rs): the Unix sockets of other programs, by the names
 //! its manifest lists and the user allowed, in the folders the host looks in. Windows' named pipes are
 //! checked in pipes.rs.
-#![cfg(unix)]
 
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -141,7 +140,7 @@ fn installed(dir: &Path, session: &Arc<Session>, features: &str) -> Arc<Plugins>
 
 #[test]
 fn a_plugin_opens_only_the_pipes_it_names_where_programs_keep_them() {
-    // Short names: a socket's path takes at most 104 bytes on macOS.
+    // Short names: a socket's path stays well under Linux's 108-byte limit.
     let dir = nori_testdir::TempDir::new("pp");
     let (run, tmp) = (dir.join("r"), dir.join("t"));
     let _shadowed = listen(&tmp.join("discord-ipc-2"));

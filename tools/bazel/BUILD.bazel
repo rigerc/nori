@@ -13,7 +13,7 @@ string_flag(name = "client", build_setting_default = "tests")
 
 [
     config_setting(name = profile + "_" + system, flag_values = {":client": profile},
-                   constraint_values = ["@platforms//os:" + ("osx" if system == "macos" else system)])
+                   constraint_values = ["@platforms//os:" + system])
     for profile in ["tests", "desktop", "desktop-tests"]
-    for system in ["macos", "linux", "android", "ios", "windows"]
+    for system in ["linux", "android", "ios"]
 ]

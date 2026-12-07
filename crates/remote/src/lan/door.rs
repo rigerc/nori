@@ -470,7 +470,6 @@ fn wait(conn: &TcpStream, ear: &Ear, until: Option<Instant>) -> Woke {
 }
 
 /// Which of `conn` and `ear` became readable within `timeout_ms` (-1: no limit); neither when it passed.
-#[cfg(unix)]
 fn readable(conn: &TcpStream, ear: &UdpSocket, timeout_ms: i32) -> std::io::Result<(bool, bool)> {
     use std::os::fd::AsRawFd;
     let mut fds = [conn.as_raw_fd(), ear.as_raw_fd()].map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 });
@@ -481,18 +480,6 @@ fn readable(conn: &TcpStream, ear: &UdpSocket, timeout_ms: i32) -> std::io::Resu
     Ok((fds[0].revents != 0, fds[1].revents != 0))
 }
 
-#[cfg(windows)]
-fn readable(conn: &TcpStream, ear: &UdpSocket, timeout_ms: i32) -> std::io::Result<(bool, bool)> {
-    use std::os::windows::io::AsRawSocket;
-    use windows_sys::Win32::Networking::WinSock::{WSAGetLastError, WSAPoll, POLLRDNORM, SOCKET_ERROR, WSAPOLLFD};
-    let mut fds = [conn.as_raw_socket(), ear.as_raw_socket()].map(|fd| WSAPOLLFD { fd: fd as usize, events: POLLRDNORM, revents: 0 });
-    // SAFETY: `fds` is a valid array of two WSAPOLLFDs for the call's length.
-    if unsafe { WSAPoll(fds.as_mut_ptr(), 2, timeout_ms) } == SOCKET_ERROR {
-        // SAFETY: reads this thread's last socket error.
-        return Err(std::io::Error::from_raw_os_error(unsafe { WSAGetLastError() }));
-    }
-    Ok((fds[0].revents != 0, fds[1].revents != 0))
-}
 
 #[cfg(test)]
 mod tests {

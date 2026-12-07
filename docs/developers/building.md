@@ -10,9 +10,8 @@ Every build needs these tools:
 - Rust stable, installed with rustup.
 - sccache 0.21 or newer: `cargo install --locked sccache` (distro packages may be older, and older
   versions cache nothing across worktrees). `.cargo/config.toml` sends every compile through it by way of
-  `tools/sccache.sh`, which runs the compiler directly when sccache is not on the `PATH`. Windows cannot
-  run that script: set `RUSTC_WRAPPER=sccache` there, or `RUSTC_WRAPPER=` (empty) to build without
-  sccache, as CI does.
+  `tools/sccache.sh`, which runs the compiler directly when sccache is not on the `PATH`. Set
+  `RUSTC_WRAPPER=` (empty) to build without sccache, as CI does.
 - FFmpeg 8 or newer on the `PATH`, for the Rust tests and the local server.
 
 Each client needs more. Install only what you build:
@@ -20,9 +19,7 @@ Each client needs more. Install only what you build:
 | Client | You also need |
 | --- | --- |
 | Android | The Android SDK and NDK, a JDK 17 or newer, `cargo-ndk`, the Rust Android targets |
-| Desktop and terminal, macOS | Xcode's command line tools |
-| Desktop and terminal, Windows | The MSVC build tools (Visual Studio's C++ workload) |
-| Desktop and terminal, Linux | The packages below |
+| Desktop and terminal (Linux only) | The packages below |
 | Linux release packages | Docker |
 
 For Android, add the targets and `cargo-ndk`:
@@ -41,8 +38,7 @@ sudo apt install build-essential pkg-config clang libasound2-dev libfontconfig1-
   libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev
 ```
 
-Optional tools: `cargo-nextest` for `tools/check.sh`, and `bazelisk` for the Bazel backend. On a
-Mac, `brew install cargo-nextest bazelisk` installs both.
+Optional tools: `cargo-nextest` for `tools/check.sh`, and `bazelisk` for the Bazel backend.
 
 ### Never use more than four jobs
 
@@ -212,8 +208,7 @@ comparisons.
 cargo run -j4 --release -p nori-desktop
 ```
 
-This covers Windows, macOS and Linux. On Linux, install the packages in [Prerequisites](#prerequisites)
-first.
+The desktop app runs on Linux only. Install the packages in [Prerequisites](#prerequisites) first.
 
 ## Build the terminal app
 
@@ -225,7 +220,7 @@ On a machine without a desktop, build it with `--no-default-features`. That leav
 `sign-in-window` feature, so signing in to a provider takes pasted cookies.
 
 The terminal app keeps its data in `nori-terminal`, beside the desktop app's `nori`: under
-`$XDG_DATA_HOME` if it is set, on Windows too; else `~/.local/share`, or `%LOCALAPPDATA%` on Windows.
+`$XDG_DATA_HOME` if it is set, else `~/.local/share`.
 `--data DIR` names another folder, `--script` runs included. One app runs on a folder at a time. Up to
 1.3.0 the terminal used `nori` too; it now starts in its own folder, empty.
 
@@ -332,7 +327,7 @@ The main checkout's `target/` only grows. `cargo clean` or `cargo sweep --time 1
 `cargo install cargo-sweep`) gives the space back. The largest part is often `target/debug/incremental`,
 which you can delete.
 
-To time a development command on macOS, run it through `tools/measure-dev.py`. It writes the wall time
+To time a development command, run it through `tools/measure-dev.py`. It writes the wall time
 and the CPU and memory of the command, the compiler, the JVM and the emulator to
 `build/development-timings/<name>/`:
 
@@ -381,8 +376,8 @@ with Node.js and npm, then check that every committed SVG matches its source:
 ## Make a release
 
 `tools/release.sh` builds and publishes a release from this machine. It builds the signed APKs, and the
-macOS and Linux desktop and terminal packages for both architectures. Publishing needs GitHub CLI
-authentication and a clean tree. It does not build Windows.
+Linux desktop and terminal packages for both architectures. Publishing needs GitHub CLI
+authentication and a clean tree.
 
 ```sh
 tools/release.sh                                                       # guided: asks the version, then does every step
@@ -391,7 +386,7 @@ tools/with-resource.py build tools/release.sh --publish --beta --live  # publish
 ```
 
 The guided release can also push the release commit and leave the build to the Full release workflow
-(`release.yml`), which builds Windows too.
+(`release.yml`).
 
 | Option | Effect |
 | --- | --- |
@@ -405,12 +400,10 @@ The guided release can also push the release commit and leave the build to the F
 | `--no-test` | Skips the tests |
 | `--no-hosts` | Skips the desktop and terminal packages |
 | `--check-notes` | Only checks that `CHANGELOG.md` has this version's section |
-| `--docker-macos` | Builds the Mac packages in Docker, even on a Mac |
-| `--allow-untested-macos` | On Linux, accepts that the Mac packages cannot run there |
 
 - By default it makes one APK per ABI: `arm64-v8a`, `armeabi-v7a` and `x86_64`.
 - A second run for the same commit keeps what it built and tested, and does only the rest. A desktop
-  platform that failed is added then.
+  architecture that failed is added then.
 - Each step logs to `build/release-<version>/logs/<step>.log`.
 - A beta's notes list the changes since the previous beta (`tools/changelog.py`). `CHANGELOG.md` stays
   unchanged.
@@ -420,29 +413,24 @@ The guided release can also push the release commit and leave the build to the F
 Gradle signs the APK with `nori-release.jks` through `keystore.properties`. Git ignores both files. If
 you lose the key, every user must remove the app before the next release installs.
 
-### What each platform gets
+### What a release holds
 
-- macOS: ad-hoc signed packages, not notarized. The desktop app is a DMG and the terminal app an archive.
-- Linux: Debian packages, AppImages and a Flatpak, built in Ubuntu 22.04 Docker images. The other
-  architecture is cross-compiled and checked under emulation.
-- Windows (x86-64): a zip per client, unsigned. Only CI's release and nightly runs build it.
-
-On Linux, install Docker's binfmt handlers once:
-`docker run --privileged --rm tonistiigi/binfmt --install arm64,amd64`. A Linux host builds the Mac
-packages in Docker but cannot run them, so it checks only their signatures and the DMG's contents.
+The desktop and terminal apps ship for Linux only: Debian packages, AppImages, a Flatpak and an
+archive per client, built in Ubuntu 22.04 Docker images. The other architecture is cross-compiled and
+checked under emulation. Install Docker's binfmt handlers once:
+`docker run --privileged --rm tonistiigi/binfmt --install arm64,amd64`.
 
 ### Build only the desktop and terminal packages
 
 ```sh
-tools/with-resource.py build tools/host-release.sh                                   # all platforms but Windows
+tools/with-resource.py build tools/host-release.sh                                   # both architectures
 tools/with-resource.py build tools/host-release.sh --source v0.7.0                   # a committed revision
 tools/with-resource.py build tools/host-release.sh --platform linux-x86_64           # one platform, in Docker
 tools/with-resource.py build tools/host-release.sh --native --platform linux-x86_64  # on this machine, no Docker
 ```
 
-The platforms are `macos-aarch64`, `macos-x86_64`, `linux-aarch64`, `linux-x86_64` and
-`windows-x86_64`. The output goes to `build/host-release`, and `--help` lists the other options. The
-script needs `uv` or `python3` 3.10 or newer. A `--native` Linux build needs appimagetool first:
+The platforms are `linux-aarch64` and `linux-x86_64`. The output goes to `build/host-release`, and
+`--help` lists the other options. The script needs `python3` 3.10 or newer. A `--native` Linux build needs appimagetool first:
 `sudo tools/host-release/appimagetool.sh`.
 
 ### Publish what release workers built
@@ -534,10 +522,9 @@ The workflows are in `.github/workflows/`:
 | Full release (`release.yml`) | By hand | Every platform from a chosen revision, published or as an artifact |
 | Nightly (`nightly.yml`) | 02:00 UTC, when master moved | Replaces the `nightly` prerelease with new builds |
 | Desktop and CLI release (`host-release.yml`) | By hand, or from another workflow | The desktop and terminal packages |
-| macOS rendering checks (`macos-render.yml`) | By hand | The desktop's Metal pixel tests, on a Mac runner |
 | Nix (`nix.yml`) | Pushes that touch `flake.nix`, `flake.lock` or `packaging/nix/` | `nix flake check`: builds both flake packages |
 | Caches (`caches.yml`) | After the others, and daily | Deletes caches no job restores |
-| Backfill Linux bundles, Backfill macOS disk images | By hand | Adds bundles or DMGs to an older release |
+| Backfill Linux bundles (`linux-bundles.yml`) | By hand | Adds bundles to an older release |
 
 Checks runs only the jobs a push can affect. [Testing](testing.md) says how it picks the Rust tests.
 
@@ -548,13 +535,6 @@ and `draft` off makes it public. Signing needs the secrets `NORI_RELEASE_KEYSTOR
 The nightly's version is `<x.y.z>-nightly.<commit time>`, and nori nightly's updater reads it from the
 release title. Stable and beta builds never see it. When a release is published after it, the workflow
 makes the nightly again so it stays first in the list.
-
-### Mac builds
-
-The Mac builds run on Apple Silicon, on the `macos-26` runner, and CI checks the Intel package under
-Rosetta. Only an app linked against the macOS 26 SDK or newer gets the Liquid Glass window chrome. So a release
-never builds on an older runner. The `macos_on_linux` input builds them on Linux instead, with an
-older SDK and look.
 
 ### Caches
 

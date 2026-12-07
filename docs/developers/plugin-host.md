@@ -25,7 +25,7 @@ For what a plugin can do, see [Plugins](plugins.md). For the manifest, the limit
 | Sound stages in the chain | `crates/player/src/stage.rs` | The master and song slots, inputs, the tap for preparation |
 | Overrides | `crates/settings/src/overrides.rs` | The layer laid over the settings, the tunables |
 | Providers | `crates/core/src/providers/plugin.rs` | A plugin's `provider` export as a `Provider`, through `Kinds` |
-| Desktop and terminal glue | `crates/host/src/plugged.rs` | The `Client` for the desktop and terminal apps, BlueZ and macOS Bluetooth |
+| Desktop and terminal glue | `crates/host/src/plugged.rs` | The `Client` for the desktop and terminal apps, BlueZ |
 | Android glue | `android/core/src/main/kotlin/dev/nori/music/plugins/` | `PluginHost.kt`, Bluetooth, receivers, the LAN |
 | Casts in the engine | `crates/engine/src/cast.rs`, `cast/deep.rs` | The cast output card, the deep sink pump |
 
@@ -185,19 +185,12 @@ about itself. The words every client shows for the permission say so. No plugin 
 keyring's or a shell's socket. `pipes::Reach` checks each connect, read and write against the pipes the
 user allowed (see below).
 
-- **Windows.** The host opens `\\.\pipe\<name>` for overlapped I/O, so a wait can end, and with
-  identification only, so the program can't act as the user. The program serving it must run as the
-  user: its process's token user (`GetNamedPipeServerProcessId`) is compared with nori's, since another
-  account's program may have taken the name first. That process must have started before the host
-  opened the pipe (`GetProcessTimes`), so a process that took the id of a server that ended can't
-  stand in for it. While every instance of the pipe is taken, the connect waits in steps of 100 ms and
-  gives up once the plugin stops.
-- **Linux and macOS.** It looks for a Unix socket in the folders `Side::pipe_folders` gives
+- **Linux.** It looks for a Unix socket in the folders `Side::pipe_folders` gives
   (`$XDG_RUNTIME_DIR`, `$TMPDIR`, `$TMP`, `$TEMP`, `/tmp`; a relative one is left out), and in the
   Flatpak (`app/<id>/`) and Snap (`snap.<name>/`) folders in each. A folder counts only when it and every
   folder above it is the user's or root's, is no link, and no other user may change it (`/tmp` may, being
   sticky). The socket itself must be a socket of the user's, not a link to one, and once connected, the
-  program at the other end must run as the user (`SO_PEERCRED`, `getpeereid`). Anything else fails as
+  program at the other end must run as the user (`SO_PEERCRED`). Anything else fails as
   `refused`. Searching every sandboxed app's folder widens nothing: the plugin still reaches only the
   names it was allowed.
 - **Android.** A connect fails as `unsupported`: an app can't reach another app's socket there.
@@ -211,14 +204,13 @@ little at a time doesn't stretch it). A read returns at most 64 KiB and a write 
 off, removed, installed, restored or allowed pipes, and for every plugin when the switch over them all
 (`pluginsOff`) turns off, by the user or by a restore. An install and a removal run it before the
 package goes in place or the folder goes. It closes the plugin's pipes through `pipes::Open` before
-it returns, under any read or write waiting on one. On Windows it cancels the I/O on its way. On Linux and
-macOS it shuts the socket down, which wakes the `poll` a read or write waits in. Either way it waits
-until that I/O has returned, then closes the plugin's own handle or socket, so no byte moves after it. Each
+it returns, under any read or write waiting on one. It shuts the socket down, which wakes the `poll` a
+read or write waits in, and waits until that I/O has returned, then closes the plugin's own handle or socket, so no byte moves after it. Each
 stop counts. It is counted with the workers lock held (`Open::stop`), before another worker can be made.
 A worker reads `Open::now` before it reads the plugin. Its instances, even one it makes fresh after a
 failed call, open nothing once the plugin has stopped since. A stop closes only the pipes of workers made
 before it (`Open::close`), so a worker made just after it, like the restart after `allow_pipes`, keeps
-what it opens. A connect checks for a stop before each place it tries, on Windows before each open. All
+what it opens. A connect checks for a stop before each place it tries. All
 its places share one wait. A connect takes its place
 among the plugin's pipes under the lock the stop takes, and only while the plugin runs (`Plugins::runs`):
 a stop after that ends the place, and the stop waits until the connect under way has returned and the
@@ -484,9 +476,6 @@ its platform's Bluetooth as a `Bluetooth` (`bluetooth.rs`), with `Plugins::use_b
 
 - Android uses `BluetoothSocket` and `BluetoothGatt` (`PluginBluetooth.kt`).
 - Linux uses BlueZ over the system bus (`crates/host/src/bluez.rs`).
-- macOS uses IOBluetooth and CoreBluetooth (`crates/host/src/macbt/`). IOBluetooth reports on the main
-  thread's run loop, so the terminal app runs itself on another thread
-  (`nori_host::beside_main_run_loop`).
 
 These rules hold on every platform:
 

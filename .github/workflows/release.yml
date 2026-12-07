@@ -14,10 +14,6 @@ on:
         description: Leave the release as a draft
         type: boolean
         default: true
-      macos_on_linux:
-        description: Build Mac packages in Docker on Linux (Mac execution tests skipped)
-        type: boolean
-        default: false
 permissions:
   contents: read
 env:
@@ -58,7 +54,6 @@ jobs:
     uses: ./.github/workflows/host-release.yml
     with:
       source: ${{ needs.resolve.outputs.sha }}
-      macos_on_linux: ${{ inputs.macos_on_linux }}
   # The core for each ABI on its own runner, side by side: each is a whole-program optimized build of its own.
   android-rust:
     needs: resolve

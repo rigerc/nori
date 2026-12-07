@@ -45,15 +45,13 @@ fn named(path: &Path) -> impl FnOnce(io::Error) -> FolderError + '_ {
     move |e| FolderError::Io(io::Error::new(e.kind(), format!("{}: {e}", path.display())))
 }
 
-/// Where the clients' folders are: $XDG_DATA_HOME, on every system, else ~/.local/share, or on Windows
-/// %LOCALAPPDATA%.
+/// Where the clients' folders are: $XDG_DATA_HOME, else ~/.local/share.
 fn data_home(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
     let set = |name| var(name).filter(|d| !d.is_empty()).map(PathBuf::from);
     if let Some(d) = set("XDG_DATA_HOME") {
         return d;
     }
-    let home = if cfg!(windows) { set("LOCALAPPDATA") } else { set("HOME").map(|h| h.join(".local/share")) };
-    home.unwrap_or_else(std::env::temp_dir)
+    set("HOME").map_or_else(std::env::temp_dir, |h| h.join(".local/share"))
 }
 
 fn env_home() -> PathBuf {
@@ -102,10 +100,10 @@ mod tests {
     #[test]
     fn each_client_has_a_folder_of_its_own() {
         let home = |pairs: &'static [(&str, &str)]| data_home(move |name| pairs.iter().find(|(k, _)| *k == name).map(|(_, v)| OsString::from(v)));
-        let xdg = home(&[("XDG_DATA_HOME", "/x"), ("HOME", "/h"), ("LOCALAPPDATA", "/l")]);
-        let plain = home(&[("XDG_DATA_HOME", ""), ("HOME", "/h"), ("LOCALAPPDATA", "/l")]);
+        let xdg = home(&[("XDG_DATA_HOME", "/x"), ("HOME", "/h")]);
+        let plain = home(&[("XDG_DATA_HOME", ""), ("HOME", "/h")]);
         assert_eq!(xdg, PathBuf::from("/x"));
-        assert_eq!(plain, if cfg!(windows) { PathBuf::from("/l") } else { PathBuf::from("/h/.local/share") });
+        assert_eq!(plain, PathBuf::from("/h/.local/share"));
         let folders = [Client::Desktop, Client::Terminal].map(|c| plain.join(c.folder()));
         assert_eq!(folders[0], plain.join("nori"), "the desktop's is the one both had");
         assert_ne!(folders[0], folders[1]);

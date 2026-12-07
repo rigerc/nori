@@ -2,17 +2,10 @@
 //! changes, a collection's songs, the offline index, cover colours, the output volume in dB and the
 //! media controls over the engine. Each client words what happens itself.
 
-#[cfg(target_os = "linux")]
 mod bluez;
-#[cfg(any(test, target_os = "macos"))]
-mod btids;
 pub mod account;
 pub mod desktop;
 mod lyrics;
-#[cfg(target_os = "macos")]
-mod macbt;
-#[cfg(target_os = "macos")]
-pub use macbt::beside_main_run_loop;
 pub mod pages;
 pub mod player;
 mod plugged;
@@ -73,7 +66,6 @@ pub fn device_name() -> String {
     if name.is_empty() { "nori".into() } else { name.into() }
 }
 
-#[cfg(unix)]
 fn host_name() -> String {
     let mut buf = [0u8; 256];
     // SAFETY: the buffer is writable for its whole length; gethostname writes a NUL-terminated name into it.
@@ -81,11 +73,6 @@ fn host_name() -> String {
     if ok { String::from_utf8_lossy(buf.split(|b| *b == 0).next().unwrap_or_default()).into_owned() } else { String::new() }
 }
 
-/// Windows sets it for every process.
-#[cfg(windows)]
-fn host_name() -> String {
-    std::env::var("COMPUTERNAME").unwrap_or_default()
-}
 
 /// A server named on the command line (`--url`, `--user`, `--password`).
 #[derive(Clone, PartialEq, Eq)]

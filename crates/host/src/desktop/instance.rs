@@ -132,7 +132,6 @@ fn claim_waiting(data: &Path, client: Client, server: Option<&GivenServer>, answ
         Err(TryLockError::Error(e)) if locks_nothing(&e) => return Ok(Claim::Unlocked(e)),
         Err(TryLockError::Error(e)) => return Err(e),
     };
-    #[cfg(unix)]
     note.0.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
     note.0.set_len(0)?;
     note.0.rewind()?;
@@ -153,12 +152,7 @@ fn claim_waiting(data: &Path, client: Client, server: Option<&GivenServer>, answ
 
 /// Whether locking failed with `e` because the file system locks no files.
 fn locks_nothing(e: &io::Error) -> bool {
-    #[cfg(unix)]
     let code = e.raw_os_error() == Some(libc::ENOLCK);
-    #[cfg(windows)]
-    let code = e.raw_os_error().is_some_and(|c| [windows_sys::Win32::Foundation::ERROR_NOT_SUPPORTED, windows_sys::Win32::Foundation::ERROR_INVALID_FUNCTION].contains(&(c as u32)));
-    #[cfg(not(any(unix, windows)))]
-    let code = false;
     code || e.kind() == io::ErrorKind::Unsupported
 }
 
@@ -168,7 +162,6 @@ fn locks_nothing(e: &io::Error) -> bool {
 fn note_file(data: &Path) -> io::Result<File> {
     let mut open = OpenOptions::new();
     open.read(true).write(true).create(true).truncate(false);
-    #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
     open.open(data.join(NOTE))
 }
@@ -190,12 +183,11 @@ enum Asked {
 /// is sent only once the holder has proved itself.
 fn ask(said: &str, server: Option<&GivenServer>, wait: Duration) -> Asked {
     let mut parts = said.split(' ');
-    let (Some(Ok(port)), Some(Ok(pid)), Some(ask)) = (parts.next().map(str::parse::<u16>), parts.next().map(str::parse::<u32>), parts.next()) else {
+    let (Some(Ok(port)), Some(Ok(_)), Some(ask)) = (parts.next().map(str::parse::<u16>), parts.next().map(str::parse::<u32>), parts.next()) else {
         return Asked::Gone;
     };
     // A nightly before 1.3.0 wrote no answer token: it is asked, but its answer proves nothing.
     let proof = parts.next().map(|proof| format!("{proof}\n"));
-    allow_foreground(pid);
     let answer = || -> io::Result<bool> {
         let mut stream = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), wait)?;
         stream.set_read_timeout(Some(wait))?;
@@ -243,16 +235,6 @@ fn server_of(line: &str) -> Option<GivenServer> {
     Some(GivenServer { url, user, password })
 }
 
-/// Lets the running app take the foreground: this launch, started by the user, may; a process in the
-/// background may not.
-#[cfg(windows)]
-fn allow_foreground(pid: u32) {
-    // SAFETY: takes a process id and touches no memory of ours.
-    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid) };
-}
-
-#[cfg(not(windows))]
-fn allow_foreground(_: u32) {}
 
 /// A random 64-bit value as hex: an ask must carry it, so only who can read the port file asks.
 fn token() -> String {
@@ -544,7 +526,6 @@ mod tests {
     }
 
     /// Only its user reads the port file's tokens, a wider one left from before too.
-    #[cfg(unix)]
     #[test]
     fn only_its_user_reads_the_port_file() {
         use std::os::unix::fs::PermissionsExt;
@@ -597,7 +578,6 @@ mod tests {
         let data = nori_testdir::TempDir::new("instance");
         let first = held(&data);
         // A process spawned meanwhile holds a copy of the lock's descriptor until its exec closes it.
-        #[cfg(unix)]
         let _spawned = first._lock.0.try_clone().unwrap();
         drop(first);
         let second = held(&data);

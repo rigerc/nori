@@ -24,7 +24,7 @@ def _registry(spec, kind, macro = False):
     return select({
         "//tools/bazel:" + profile + "_" + system: sorted({d["label"]: True for d in spec["registry"] if d["kind"] in kinds and d["macro"] == macro and profile in d["profiles"] and system in d["systems"]})
         for profile in spec["features"]
-        for system in ["macos", "linux", "android", "ios", "windows"]
+        for system in ["linux", "android", "ios"]
     })
 
 def workspace_crate(spec):

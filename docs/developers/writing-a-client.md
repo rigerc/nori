@@ -57,12 +57,12 @@ replaces its session calls `end`.
 `nori-host` also holds what the terminal app and the desktop app share:
 
 - the cpal sound card (`nori-output-cpal`) and ureq's HTTP (`nori-http`)
-- MPRIS on Linux and Now Playing on macOS (`nori-mpris`)
-- mdns-sd, the plugin host, and Bluetooth on Linux and macOS
+- MPRIS (`nori-mpris`)
+- mdns-sd, the plugin host, and Bluetooth through BlueZ
 - `nori_host::desktop::Root`, which logs in, removes profiles, installs plugins and makes backups
 - `nori_host::desktop::folder`, each client's own data folder: `nori` for the desktop app and
-  `nori-terminal` for the terminal app, under `$XDG_DATA_HOME` if it is set, on every system, Windows
-  too; else `~/.local/share`, or `%LOCALAPPDATA%` on Windows. `--data` names another, used as it is.
+  `nori-terminal` for the terminal app, under `$XDG_DATA_HOME` if it is set, else `~/.local/share`.
+  `--data` names another, used as it is.
   Up to 1.3.0 both clients used `nori`; the terminal now starts in its own folder, empty, and the
   user signs in again.
 - `nori_host::desktop::instance`, one app per data folder. Each client takes the folder's one lock
@@ -214,12 +214,11 @@ The clients apply the rule as follows:
   apart, has a client of its own (`Http.transportOf`).
 - Android's sign-in page goes through the proxy with androidx.webkit's `ProxyController`, without the
   login, and bypasses `proxy_bypass_rules()`. The desktop and terminal apps pass the proxy to the
-  sign-in window, where wry gives it to WebKitGTK and WebView2 without a bypass list. Sign-in pages are
+  sign-in window, where wry gives it to WebKitGTK without a bypass list. Sign-in pages are
   public pages, so the bypass does not matter there.
-- No web view there takes the proxy's login, and WKWebView takes a proxy at all only from macOS 14,
-  while the desktop app runs from macOS 11. So a profile whose proxy has a login, and on macOS any
-  profile with a proxy, opens no sign-in window: `SignInWindow::open` returns
-  `NoWindow::ProxyUnsupported`, and the client says that the account signs in by pasting.
+- WebKitGTK doesn't take the proxy's login. So a profile whose proxy has a login opens no sign-in
+  window: `SignInWindow::open` returns `NoWindow::ProxyUnsupported`, and the client says that the
+  account signs in by pasting.
 - WebKitGTK takes TLS from GIO's glib-networking module. Where GIO can't find it (not installed, or
   `GIO_MODULE_DIR` pointing elsewhere), every https page shows only "TLS support is not available".
   The window checks before it opens and the client gets `NoWindow::NoTls`, saying what to install,
@@ -307,7 +306,7 @@ A client that keeps downloads elsewhere does the same with `Core::download_names
 
 ### Media controls
 
-The media controls are `nori-mpris` on Linux and macOS and the media session on Android. Media keys go to
+The media controls are `nori-mpris` (MPRIS) on Linux and the media session on Android. Media keys go to
 `Handle::media_key`, and a toggle or a skip goes to the core's `media_button`, where a plugin can
 decide.
 
@@ -495,8 +494,8 @@ Each client fills the same parts with its platform's pieces:
 | Client | Session | Sound | HTTP | Media controls | Covers |
 |---|---|---|---|---|---|
 | Android | The core and `nori-engine`, from Kotlin | AudioTrack, MediaCodec, offload, bit-perfect USB | OkHttp through media3 | media3 session, Android Auto, widget | Bitmaps (`CoverPixels`) |
-| The terminal app | `nori-host` | cpal | `nori-http` | MPRIS, macOS Now Playing | RGBA, through ratatui-image |
-| The desktop app | `nori-host` | cpal | `nori-http` | MPRIS, macOS Now Playing | RGBA, in Slint |
+| The terminal app | `nori-host` | cpal | `nori-http` | MPRIS | RGBA, through ratatui-image |
+| The desktop app | `nori-host` | cpal | `nori-http` | MPRIS | RGBA, in Slint |
 
 ### Android around the engine
 

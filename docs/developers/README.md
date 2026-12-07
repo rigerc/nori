@@ -37,7 +37,7 @@ these pages.
 | [Plugin reference](plugin-reference.md) | Plugin authors | The manifest, the API, the extension points |
 | [The plugin host](plugin-host.md) | Core authors | How nori installs, compiles and runs plugins |
 | [Performance](perf.md) | Performance work | How nori is measured, and the benches |
-| [Desktop profiling](desktop-performance.md) | Performance work | Profiling the desktop app on Linux and macOS |
+| [Desktop profiling](desktop-performance.md) | Performance work | Profiling the desktop app on Linux |
 | [Supporting nori](support.md) | Support page work | The Support page and its payment service |
 
 `docs/research/` holds research and plans and is never published.

@@ -1285,12 +1285,7 @@ fn log_if_smaller(frames: u64, asked: u64, rate: u32) {
     }
 }
 
-/// Sets the calling thread to `THREAD_PRIORITY_AUDIO` (a nice value, as `Process.setThreadPriority`).
-/// No-op off Linux/Android.
-#[cfg(not(any(target_os = "android", target_os = "linux")))]
-fn audio_priority(_who: &str) {}
 
-#[cfg(any(target_os = "android", target_os = "linux"))]
 fn audio_priority(who: &str) {
     const THREAD_PRIORITY_AUDIO: libc::c_int = -16;
     // SAFETY: plain system calls on the calling thread.

@@ -71,9 +71,6 @@ fn main() {
     #[cfg(feature = "sign-in-window")]
     nori_sign_in_window::serve_if_asked();
     // Headphones' Bluetooth needs the main thread's run loop.
-    #[cfg(target_os = "macos")]
-    nori_host::beside_main_run_loop(run);
-    #[cfg(not(target_os = "macos"))]
     run();
 }
 

@@ -304,8 +304,7 @@ with `refused`, and nori logs why.
 A Rust plugin's standard library also imports WASI. nori answers randomness, the clocks and an empty
 environment. Files, sockets and standard input and output trap.
 
-`pipes.pipe.connect` takes a name its manifest's `pipes` lists, never a path. On Windows it opens the
-named pipe `\\.\pipe\<name>`, served by a program that runs as the user. On Linux and macOS it opens
+`pipes.pipe.connect` takes a name its manifest's `pipes` lists, never a path. On Linux it opens
 the Unix stream socket `<name>` in the first of these folders where a program listens on one:
 `$XDG_RUNTIME_DIR`, `$TMPDIR`, `$TMP`, `$TEMP` and `/tmp`. In each folder it looks in the folder itself,
 then in each Flatpak app's folder `app/<id>/`, then in each Snap's `snap.<name>/`. A sandboxed program

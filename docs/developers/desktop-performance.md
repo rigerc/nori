@@ -1,6 +1,6 @@
 # Desktop profiling
 
-This page shows how to measure the desktop app's CPU, memory and GPU on Linux and macOS, and lists the
+This page shows how to measure the desktop app's CPU, memory and GPU on Linux, and lists the
 cost rules its code keeps. For the engine and Android, see [Performance](perf.md).
 
 ## Before you measure
@@ -35,9 +35,9 @@ perf script -i build/desktop-cpu.data | stackcollapse-perf.pl | flamegraph.pl \
 - NVIDIA's proprietary libraries have incomplete symbols and unwinding. Read the flat samples beside the
   call graph.
 
-## Profile the CPU on macOS
+## Profile the CPU with samply
 
-On macOS, `tools/flame.py` records the whole process with samply. `tools/desktop-tour.py` gives it the
+`tools/flame.py` records the whole process with samply. `tools/desktop-tour.py` gives it the
 same workload each time. It needs a build with `--features test-control`, and a short socket path under
 `/tmp`.
 
@@ -92,15 +92,15 @@ The desktop app keeps these cost rules. Tests in `crates/desktop` guard most of 
   of large ones (`SMALL_BYTES`, `LARGE_BYTES` in `crates/desktop/src/app.rs`).
 - **Hidden pages do not draw.** Neither does a page under the opaque full player.
 - **One compositor context.** Linux draws every layer through one Skia OpenGL context, which owns its
-  cover textures. Borrowed Vulkan images caused NVIDIA GPU faults. macOS uses wgpu with the
-  `MemoryUsage` hint. Each Skia context has a 16 MiB resource cache (`compositor.rs`, `compositor/gl.rs`).
+  cover textures. Borrowed Vulkan images caused NVIDIA GPU faults. Each Skia context has a 16 MiB
+  resource cache (`compositor.rs`, `compositor/gl.rs`).
 - **Freed memory goes back.** On Linux with glibc, the mmap threshold is 256 KiB and the trim threshold
   128 KiB (`crates/desktop/src/main.rs`).
 - **One frame per change.** An animation that can be instant is turned off with `enabled`. An animation
   of 0 ms still reads the animation clock and draws again on the next tick. The composite is
   one render pass, and uniforms are written only when they change.
 - **Retained layers.** A layer keeps its texture between frames and repaints only what changed
-  (`SkiaWGPU30Renderer::retained` on macOS, the OpenGL layers on Linux).
+  (`SkiaRenderer::retained_opengl`).
 - **Frame pacing.** Redraws coalesce at the monitor's refresh interval, and with nothing to redraw there
   is no frame timer. Composited X11 presents with Immediate, and everything else with AutoVsync.
 - **Little animation.** A window resize changes the layout at once, and only opening and closing a panel

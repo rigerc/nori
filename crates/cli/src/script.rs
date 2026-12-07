@@ -212,7 +212,6 @@ impl nori_mpris::Controls for Keys {
             length_ms: song.duration as i64 * 1000,
             position_ms: s.position_now(),
             starred: song.starred,
-            art: None,
             art_file: None,
         }
     }

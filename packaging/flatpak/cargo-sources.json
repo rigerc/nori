@@ -6073,19 +6073,6 @@
   {
     "type": "archive",
     "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/objc2-core-bluetooth/objc2-core-bluetooth-0.3.2.crate",
-    "sha256": "79b30b9eacc37434a61377866f68b27acef9fa5496f25cc9ca8b2549032e0394",
-    "dest": "cargo/vendor/objc2-core-bluetooth-0.3.2"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\": \"79b30b9eacc37434a61377866f68b27acef9fa5496f25cc9ca8b2549032e0394\", \"files\": {}}",
-    "dest": "cargo/vendor/objc2-core-bluetooth-0.3.2",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
     "url": "https://static.crates.io/crates/objc2-core-data/objc2-core-data-0.2.2.crate",
     "sha256": "617fbf49e071c178c0b24c080767db52958f716d9eabdf0890523aeae54773ef",
     "dest": "cargo/vendor/objc2-core-data-0.2.2"
@@ -6255,19 +6242,6 @@
   {
     "type": "archive",
     "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/objc2-io-bluetooth/objc2-io-bluetooth-0.3.2.crate",
-    "sha256": "558b52e7b77f6a68e1e2cc700ff2266779ede47bacb260a33d363b9a623cc761",
-    "dest": "cargo/vendor/objc2-io-bluetooth-0.3.2"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\": \"558b52e7b77f6a68e1e2cc700ff2266779ede47bacb260a33d363b9a623cc761\", \"files\": {}}",
-    "dest": "cargo/vendor/objc2-io-bluetooth-0.3.2",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
     "url": "https://static.crates.io/crates/objc2-io-surface/objc2-io-surface-0.3.2.crate",
     "sha256": "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d",
     "dest": "cargo/vendor/objc2-io-surface-0.3.2"
@@ -6289,19 +6263,6 @@
     "type": "inline",
     "contents": "{\"package\": \"a1a1ae721c5e35be65f01a03b6d2ac13a54cb4fa70d8a5da293d7b0020261398\", \"files\": {}}",
     "dest": "cargo/vendor/objc2-link-presentation-0.2.2",
-    "dest-filename": ".cargo-checksum.json"
-  },
-  {
-    "type": "archive",
-    "archive-type": "tar-gzip",
-    "url": "https://static.crates.io/crates/objc2-media-player/objc2-media-player-0.3.2.crate",
-    "sha256": "85f2a98483f6e76313cb85a5a185eaa3cda86a177b13a8852d56cbd0085bf635",
-    "dest": "cargo/vendor/objc2-media-player-0.3.2"
-  },
-  {
-    "type": "inline",
-    "contents": "{\"package\": \"85f2a98483f6e76313cb85a5a185eaa3cda86a177b13a8852d56cbd0085bf635\", \"files\": {}}",
-    "dest": "cargo/vendor/objc2-media-player-0.3.2",
     "dest-filename": ".cargo-checksum.json"
   },
   {

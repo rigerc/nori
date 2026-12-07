@@ -2049,16 +2049,7 @@ fn read_parts_at(parts: &[(File, u64)], buf: &mut [u8], mut at: u64) -> io::Resu
 
 /// Reads at `at` without moving a file position: several readers share one entry.
 fn read_at(file: &File, buf: &mut [u8], at: u64) -> io::Result<usize> {
-    #[cfg(unix)]
-    return std::os::unix::fs::FileExt::read_at(file, buf, at);
-    #[cfg(windows)]
-    return std::os::windows::fs::FileExt::seek_read(file, buf, at);
-    #[cfg(not(any(unix, windows)))]
-    {
-        let mut f = file;
-        f.seek(SeekFrom::Start(at))?;
-        f.read(buf)
-    }
+    std::os::unix::fs::FileExt::read_at(file, buf, at)
 }
 
 /// A live stream body with ICY metadata stripped: every `every` bytes comes a length byte (in units

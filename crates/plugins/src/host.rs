@@ -147,7 +147,7 @@ pub trait Side: Send + Sync {
     fn all_off(&self) -> bool {
         false
     }
-    /// The folders a plugin's pipes are looked for in, in order, on Linux and macOS.
+    /// The folders a plugin's pipes are looked for in, in order, on Linux.
     fn pipe_folders(&self) -> Vec<std::path::PathBuf> {
         crate::pipes::folders()
     }

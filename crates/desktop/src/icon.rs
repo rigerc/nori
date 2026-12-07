@@ -1,34 +1,21 @@
-//! nori's icon for the program when it does not run from its bundle (`cargo run`): the Dock's and the
-//! About panel's on macOS, the window's elsewhere (Wayland takes it from the .desktop file only).
+//! nori's window icon (Wayland takes it from the .desktop file only).
 
-/// The icon at full size, the macOS one (rounded square on its padding).
-pub const PNG: &[u8] = include_bytes!("../../../docs/brand/nori-macos.png");
+/// The icon at full size (rounded square on its padding).
+pub const PNG: &[u8] = include_bytes!("../../../docs/brand/nori-desktop.png");
 
 /// The side of [`rgba`], pixels.
 pub const SIDE: u32 = 256;
 
 /// The icon as straight RGBA rows, [`SIDE`] across.
 pub fn rgba() -> Option<Vec<u8>> {
-    nori_covers::decode::Decoder::new().decode(PNG, SIDE as usize, SIDE as usize, nori_covers::Alpha::Straight).ok()
-}
-
-/// Shows the icon in the Dock and the app switcher when nori runs outside its bundle. From the bundle the
-/// Dock shows the bundle's own icon, which macOS styles with the system's icon look; an image set here
-/// would replace it. Main thread.
-#[cfg(target_os = "macos")]
-pub fn dock() {
-    use objc2::{AllocAnyThread, MainThreadMarker};
-    use objc2_app_kit::{NSApplication, NSImage};
-    use objc2_foundation::{NSBundle, NSData};
-    let Some(mtm) = MainThreadMarker::new() else { return };
-    if NSBundle::mainBundle().bundleIdentifier().is_some() {
-        return;
-    }
-    let data = NSData::with_bytes(PNG);
-    if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
-        // SAFETY: on the main thread, with an image that lives as long as the app keeps it.
-        unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&image)) };
-    }
+    nori_covers::decode::Decoder::new()
+        .decode(
+            PNG,
+            SIDE as usize,
+            SIDE as usize,
+            nori_covers::Alpha::Straight,
+        )
+        .ok()
 }
 
 #[cfg(test)]
@@ -37,6 +24,9 @@ mod tests {
     fn the_icon_decodes_at_its_size() {
         let px = super::rgba().unwrap();
         assert_eq!(px.len(), (super::SIDE * super::SIDE * 4) as usize);
-        assert!(px.chunks(4).any(|p| p[3] == 0) && px.chunks(4).any(|p| p[3] == 255), "the padding stays clear around the square");
+        assert!(
+            px.chunks(4).any(|p| p[3] == 0) && px.chunks(4).any(|p| p[3] == 255),
+            "the padding stays clear around the square"
+        );
     }
 }

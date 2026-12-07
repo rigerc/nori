@@ -10,7 +10,7 @@ workspace_crate({'name': 'nori-time',
  'registry': [{'label': '@crates//:libc-0.2.189',
                'kind': 'normal',
                'macro': False,
-               'systems': ['macos', 'linux', 'android', 'ios'],
+               'systems': ['linux', 'android', 'ios'],
                'profiles': ['tests', 'desktop', 'desktop-tests']}],
  'resources': [],
  'aliases': {}})

@@ -266,8 +266,6 @@ impl sockets::HostUdp for Host {
         let lan = self.lan.clone();
         let udp = self.table.get_mut(&s).map_err(table)?;
         match ip {
-            // Apple's systems refuse an IPv4 group on an IPv6 socket, and take it by its mapped address.
-            IpAddr::V4(g) if udp.dual && cfg!(target_vendor = "apple") => udp.socket.join_multicast_v6(&g.to_ipv6_mapped(), 0),
             IpAddr::V4(g) => udp.socket.join_multicast_v4(&g, &Ipv4Addr::UNSPECIFIED),
             IpAddr::V6(g) if interface == 0 => join_everywhere(&udp.socket, &g),
             IpAddr::V6(g) => udp.socket.join_multicast_v6(&g, interface),

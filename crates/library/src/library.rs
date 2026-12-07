@@ -82,7 +82,6 @@ pub fn local_epoch_day() -> i64 {
 /// The local UTC offset at `at_s` (seconds since 1970), in seconds; 0 where the C library cannot say.
 #[cfg_attr(not(unix), allow(unused_variables))]
 pub fn local_offset_s(at_s: i64) -> i64 {
-    #[cfg(unix)]
     unsafe {
         let t = at_s as libc::time_t;
         let mut tm: libc::tm = std::mem::zeroed();

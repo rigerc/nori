@@ -268,7 +268,6 @@ fn damage_met_later_is_repaired_at_the_next_open() {
     assert!(!std::path::Path::new(&format!("{path}-check")).exists(), "checked once");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_repair_that_cannot_be_written_is_kept_in_memory() {
     let _alone = alone();
@@ -400,7 +399,6 @@ fn a_file_another_process_repairs_is_not_opened_for_now() {
 
 /// A database reached through a link is repaired under one name, the link's, whether the file there is
 /// the link or the new file that took its place: the repair never waits on its own lease.
-#[cfg(unix)]
 #[test]
 fn a_database_reached_through_a_link_is_repaired() {
     let _alone = alone();
