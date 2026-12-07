@@ -73,6 +73,12 @@ impl Gpu {
         SkiaRenderer::retained_opengl(&self.shared)
     }
 
+    /// The step drawing with OpenGL is ([`nori_core::recovery`]).
+    #[cfg(target_os = "linux")]
+    pub(super) fn step(&self) -> Option<nori_core::recovery::Step> {
+        Some(nori_core::recovery::Step::OpenGl)
+    }
+
     pub(super) fn picture(&self, pixels: &[u8], width: u32, height: u32) -> slint::Image {
         let info = skia_safe::ImageInfo::new(
             (width as i32, height as i32),
@@ -460,6 +466,13 @@ impl Draw {
             _window: window,
         });
         let gl = &native.gl;
+        let _ = native.surface.with_active_surface(&mut || unsafe {
+            nori_core::alog::info(&format!(
+                "drawing with {} (OpenGL {})",
+                gl.get_parameter_string(glow::RENDERER),
+                gl.get_parameter_string(glow::VERSION)
+            ));
+        });
         let shader = |desktop, embedded| {
             if gl.version().is_embedded {
                 embedded
@@ -719,6 +732,10 @@ impl Draw {
             );
             self.pass(target, &self.pill, &u, [page, pyramid], false, true);
             let u = uniforms(rect, [w, h, w, h], [0.0; 4], [0.0; 4], [0.0; 4], [0.0; 4]);
+            self.pass(target, &self.copy, &u, [texture, texture], false, true);
+        }
+        if let Some(texture) = find(Role::Caption) {
+            let u = uniforms(caption_rect(win).scaled(scale), [w, h, w, h], [0.0; 4], [0.0; 4], [0.0; 4], [0.0; 4]);
             self.pass(target, &self.copy, &u, [texture, texture], false, true);
         }
         Ok(())

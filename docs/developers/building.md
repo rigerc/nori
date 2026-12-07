@@ -210,6 +210,27 @@ cargo run -j4 --release -p nori-desktop
 
 The desktop app runs on Linux only. Install the packages in [Prerequisites](#prerequisites) first.
 
+The desktop and terminal apps write `logs/nori-crash.log` under their data folders. It holds
+predefined events, Rust panic locations and stack addresses, and UTC timestamps. The previous
+file is `nori-crash.log.1`. The desktop sends detailed diagnostic messages to standard error.
+Run the terminal app with `--debug` to save those messages in a private `nori.log`.
+
+A crash does not stop the desktop or terminal app for good. On Windows and Linux, and for the
+terminal everywhere, the app runs under a watcher, a second process of the same binary, which starts
+it again after a crash; the terminal's watcher first puts the terminal's settings back. On macOS the
+desktop app starts itself again in its own process, from the crash's signal (`execve`), so Launch
+Services keeps handing it its events. Three crashes within two minutes end the watch. Set
+`NORI_WATCHED=0` to run an app unwatched; a `test-control` build always is. A panic in a window event,
+in a handler the system calls (media keys) or a command the GPU refuses is logged, and the app goes on.
+Steps that can take the process down mark the data folder's `recovery` file while they run
+(`nori_model::recovery`): opening the saved queue, the system's media controls and their cover,
+drawing on a GPU with wgpu and with OpenGL (until the first frame), a moving cover's decoder. The run
+after a crash inside one skips it: the saved queue once (it is set aside), the others once and, after
+a second crash in the same version, until the version changes. Without wgpu on a GPU, Windows draws
+with OpenGL, then on the CPU (WARP); Linux without OpenGL on a GPU draws with Mesa's software OpenGL.
+For Windows crash reports, see
+[Troubleshooting](https://norifm.com/docs/reference/troubleshooting/#the-desktop-app-crashes-on-windows).
+
 ## Build the terminal app
 
 ```sh
