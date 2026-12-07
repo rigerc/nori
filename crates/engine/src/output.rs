@@ -656,6 +656,14 @@ struct Open {
     lead: bool,
 }
 
+impl Open {
+    /// Flushed, the device not told yet. A fade asked for since a flush still untold waits for this one.
+    fn flushed(&mut self) {
+        let ramp = self.untold.take().and_then(|u| u.ramp);
+        (self.untold, self.lead) = (Some(Untold { ramp, ..Untold::default() }), false);
+    }
+}
+
 impl RingTrack {
     pub(crate) fn new(output: Box<dyn AudioOutput>) -> RingTrack {
         RingTrack {
@@ -877,7 +885,7 @@ impl RingTrack {
     }
 
     /// Marks the music over (no underruns counted past it).
-    pub(crate) fn set_ended(&self, ended: bool) {
+    fn set_ended(&self, ended: bool) {
         if let Some(o) = self.open_card() {
             o.ring.ended.store(ended, Ordering::Release);
         }
@@ -1184,10 +1192,9 @@ impl Track for RingTrack {
             r.discard.store(w.min(self.base + heard.saturating_sub(early)), Ordering::Release);
             r.cut_from.fetch_min(w, Ordering::AcqRel);
             r.flushes.fetch_add(1, Ordering::AcqRel);
-            r.ended.store(false, Ordering::Release);
             r.quiet();
             if let Some(o) = self.open_card_mut() {
-                (o.untold, o.lead) = (Some(Untold::default()), false);
+                o.flushed();
             }
         }
         let n = (d.rate as i64 * nori_player::pipeline::BLEND_US / 1_000_000) as u64;
@@ -1216,7 +1223,7 @@ impl Track for RingTrack {
             r.ended.store(false, Ordering::Release);
             r.quiet();
             self.base = w;
-            (o.untold, o.lead) = (Some(Untold::default()), false);
+            o.flushed();
         }
         self.restart_map();
         self.restart_resampler();
@@ -1224,6 +1231,10 @@ impl Track for RingTrack {
 
     fn source_bits(&mut self, bits: u32) {
         self.bits = bits;
+    }
+
+    fn ends(&mut self, ended: bool) {
+        self.set_ended(ended);
     }
 
     /// A stream needing a reopen waits for the device to play out: marked as the end, so it is played

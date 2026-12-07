@@ -91,8 +91,8 @@ pub trait App: Host {
     /// AutoMix is on (upcoming songs are measured).
     fn auto_mix(&self) -> bool;
     /// The planner's window: the ids of the previous song, then the current and following in play
-    /// order. `songs` describes them.
-    fn window<S: Songs>(&mut self, songs: &S, ids: &[ItemKey], shuffling: bool);
+    /// order, and their entries' sequence numbers. `songs` describes them.
+    fn window<S: Songs>(&mut self, songs: &S, ids: &[ItemKey], seqs: &[u64], shuffling: bool);
     /// Measures the unmeasured songs among `ids`.
     fn measure_ahead<S: Songs>(&mut self, _songs: &mut S, _ids: &[ItemKey]) {}
     /// How work the app does on threads of its own wakes the player's thread (through its clock, which a
@@ -239,6 +239,8 @@ enum Bytes {
 /// The song being read and its start in renderer time.
 struct Reader<R> {
     index: usize,
+    /// Its queue entry ([`Playlist::seqs`]), which an edit never moves onto another song.
+    seq: u64,
     offset_us: i64,
     r: R,
     pos: usize,
@@ -259,8 +261,8 @@ struct Opening<R> {
 }
 
 impl<R: Reading> Reader<R> {
-    fn new(index: usize, offset_us: i64, r: R, stages: Option<SongStages>, tap: Option<Box<dyn Tap>>) -> Reader<R> {
-        Reader { index, offset_us, r, pos: 0, bytes: Bytes::Flowing, stages, tap, heard: Vec::new() }
+    fn new(index: usize, seq: u64, offset_us: i64, r: R, stages: Option<SongStages>, tap: Option<Box<dyn Tap>>) -> Reader<R> {
+        Reader { index, seq, offset_us, r, pos: 0, bytes: Bytes::Flowing, stages, tap, heard: Vec::new() }
     }
 
     /// Decodes the next buffer: heard by the tap as it is, then run through the song slot's stages.
@@ -346,6 +348,8 @@ pub enum Halt {
 }
 
 /// Where reading is.
+// One per player, inline: boxed, each song read would allocate on the audio path.
+#[allow(clippy::large_enum_variant)]
 enum Head<R> {
     Idle,
     /// A song to read after a jump or seek, still opening.
@@ -551,7 +555,7 @@ impl<S: Songs, T: Track, A: App, Q: Queue> Player<S, T, A, Q> {
     }
 
     fn configure(&mut self, i: usize, serial: u64, format: Format) {
-        let s = StreamFormat { id: StreamId { song: self.id_at(i), serial }, format };
+        let s = StreamFormat { id: StreamId { song: self.id_at(i), seq: self.seq_at(i), serial }, format };
         self.call(|e, d, a| e.configure(d, a, s));
     }
 
@@ -620,7 +624,8 @@ impl<S: Songs, T: Track, A: App, Q: Queue> Player<S, T, A, Q> {
         // Read on gaplessly into a song that no longer follows.
         let astray = self.read_astray(cur);
         self.app.clock(self.now_ms);
-        let plan = self.app.plan_for(&id);
+        let seq = self.seq_at(cur);
+        let plan = self.app.plan_for(&id, seq);
         let made = match self.ending_made(cur, plan.as_ref().map(|p| p.out_start_us())) {
             Some(made) => made,
             None if astray => None,
@@ -672,7 +677,7 @@ impl<S: Songs, T: Track, A: App, Q: Queue> Player<S, T, A, Q> {
         let song = self.facts_for(period.serial);
         let stages = SongStages::new(&self.song_stages, self.sink.settings().around, &song, format);
         // Read again: its tap heard it the first time.
-        self.head = Head::Reading(Read { reader: Reader::new(o.index, o.offset_us, o.r, stages, None), after: After::Unopened, remaking: None });
+        self.head = Head::Reading(Read { reader: Reader::new(o.index, self.seq_at(o.index), o.offset_us, o.r, stages, None), after: After::Unopened, remaking: None });
         self.configure(o.index, period.serial, format);
         self.engine.set_output_stream_offset_us(o.offset_us);
         self.engine.set_gain(period.gain);
@@ -710,7 +715,7 @@ impl<S: Songs, T: Track, A: App, Q: Queue> Player<S, T, A, Q> {
         let stages = SongStages::new(&self.song_stages, self.sink.settings().around, song, format);
         let id = self.id_at(i);
         let tap = self.preparing.as_ref().and_then(|p| p.tap(&id, format, (from_ms.max(0) * format.rate as i64 / 1000) as u64));
-        Reader::new(i, offset_us, r, stages, tap)
+        Reader::new(i, self.seq_at(i), offset_us, r, stages, tap)
     }
 
     /// Whether any stage reads songs' facts.
@@ -1150,10 +1155,15 @@ impl<S: Songs, T: Track, A: App, Q: Queue> Player<S, T, A, Q> {
     }
 
     /// The reader moved past `cur` into a song that no longer follows it (queue edited after the
-    /// ending was made).
+    /// ending was made, or the song read taken out), by entry.
     fn read_astray(&self, cur: usize) -> bool {
-        let Some(r) = self.head.index() else { return false };
-        r != cur && Some(r) != self.next_of(cur)
+        let Some(r) = self.head.reader() else { return false };
+        r.seq != self.seq_at(cur) && Some(r.seq) != self.next_of(cur).map(|n| self.seq_at(n))
+    }
+
+    /// The queue entry at index `i` as last seen.
+    fn seq_at(&self, i: usize) -> u64 {
+        self.seqs[i]
     }
 
     /// The repeat mode (`playlist::REPEAT_*`) the client set on the queue; replans.
@@ -1167,7 +1177,7 @@ impl<S: Songs, T: Track, A: App, Q: Queue> Player<S, T, A, Q> {
     /// `Session::window`).
     fn sync_queue(&mut self) {
         let current = self.current;
-        let (ids, shuffling) = self.queue.read(|q| {
+        let (ids, seqs, shuffling) = self.queue.read(|q| {
             let repeat = q.repeat();
             let mut window = Vec::new();
             if let Some(c) = current.or(q.current()) {
@@ -1179,10 +1189,11 @@ impl<S: Songs, T: Track, A: App, Q: Queue> Player<S, T, A, Q> {
                     at = q.next_of(i, repeat);
                 }
             }
-            let ids: Vec<ItemKey> = window.into_iter().map(|i| q.ids()[i].clone()).collect();
-            (ids, q.shuffling())
+            let ids: Vec<ItemKey> = window.iter().map(|&i| q.ids()[i].clone()).collect();
+            let seqs: Vec<u64> = window.iter().map(|&i| q.seqs()[i]).collect();
+            (ids, seqs, q.shuffling())
         });
-        self.app.window(&self.tracks, &ids, shuffling);
+        self.app.window(&self.tracks, &ids, &seqs, shuffling);
     }
 
     fn set_current(&mut self, i: usize) {

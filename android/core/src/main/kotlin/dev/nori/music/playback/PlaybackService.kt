@@ -65,6 +65,8 @@ class PlaybackService : MediaLibraryService() {
     override fun attachBaseContext(base: android.content.Context) = super.attachBaseContext(Nori.get(base).language.around(base))
 
     companion object {
+        /** On a press [MediaButtons] decided on: the service it starts takes it ([onStartCommand]). */
+        private const val HANDED_OVER = "nori.handedOver"
         const val CMD_SLEEP = "nori.sleep"
         const val CMD_TUNING = "nori.tuning"
         /**
@@ -346,7 +348,31 @@ class PlaybackService : MediaLibraryService() {
         scope.launch { dev.nori.music.logged("plugins started") { nori.plugins.started() } }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session.takeUnless { handingOver }
+
+    /** This instance was started before. */
+    private var started = false
+
+    /** A cold press going to [MediaButtons]: media3's start finds no session for it. */
+    private var handingOver = false
+
+    /**
+     * Below Android 12 a play button pressed while nori is not running starts this service itself, as a
+     * foreground service: media3 points the session's button at the service while it runs, and at
+     * [MediaButtons] only on release, which a killed process never reaches. Such a first start leaves the
+     * foreground as media3 does for a press no session takes, and hands the press to [MediaButtons], which
+     * starts the service again only with a queue to play; with none, the system would kill the app.
+     */
+    override fun onStartCommand(intent: android.content.Intent?, flags: Int, startId: Int): Int {
+        val cold = !started && Build.VERSION.SDK_INT < 31 && intent?.action == android.content.Intent.ACTION_MEDIA_BUTTON && !intent.hasExtra(HANDED_OVER)
+        started = true
+        if (!cold) return super.onStartCommand(intent, flags, startId)
+        handingOver = true
+        // Without the old session's address media3 asks for a session, and with none stops safely.
+        try { super.onStartCommand(android.content.Intent(intent).setData(null), flags, startId) } finally { handingOver = false }
+        sendBroadcast(android.content.Intent(intent).setClass(this, MediaButtons::class.java).putExtra(HANDED_OVER, true))
+        return START_NOT_STICKY
+    }
 
     /**
      * Closed from Recents while nothing plays here (paused, ended, empty) or another device plays: this phone's
@@ -1247,7 +1273,8 @@ class PlaybackService : MediaLibraryService() {
             if (key.action != android.view.KeyEvent.ACTION_DOWN || (key.repeatCount > 0 && !key.isLongPress)) return true
             scope.launch {
                 when (dev.nori.music.logged("media button $press") { withContext(Dispatchers.IO) { nori.session.mediaButton(press) } }) {
-                    ButtonAct.PLAY_PAUSE -> if (player.playWhenReady) player.pause() else player.play()
+                    // As media3 handles the button itself: a player stopped with its queue is prepared first.
+                    ButtonAct.PLAY_PAUSE -> androidx.media3.common.util.Util.handlePlayPauseButtonAction(player)
                     ButtonAct.NEXT -> player.seekToNext()
                     ButtonAct.PREVIOUS -> player.seekToPrevious()
                     ButtonAct.NOTHING, null -> {}

@@ -353,6 +353,10 @@ struct Chip {
     requests: u64,
     /// Stalled: plays and asks for nothing.
     stalled: bool,
+    /// Plays on, its asks lost (a callback the platform missed).
+    unheard: bool,
+    /// Invalidated without a word: writes fail as a dead track's do, and it never says it was torn down.
+    dead: bool,
     /// Final frames held back until more is written or an end of stream is said.
     holds_back: u64,
     /// The play head frozen at this value.
@@ -465,7 +469,7 @@ impl Chip {
         if played < frames && self.ended_at != Some(self.written) {
             self.starved += frames - played;
         }
-        if self.armed && !self.stalled && self.held_bytes() < self.capacity / 2 {
+        if self.armed && !self.stalled && !self.unheard && self.held_bytes() < self.capacity / 2 {
             self.armed = false;
             self.requested = true;
             self.requests += 1;
@@ -611,7 +615,7 @@ impl OffloadOutput for Fake {
     fn write(&mut self, data: &[u8], frames: u64) -> Result<usize, i32> {
         let mut c = self.0.lock();
         c.sync_now();
-        if c.torn {
+        if c.torn || c.dead {
             return Err(-6);
         }
         let held: usize = c.held.iter().map(|h| h.0).sum();
@@ -843,9 +847,9 @@ impl Logged {
 }
 
 impl Host for Logged {
-    fn plan_for(&mut self, id_key: &ItemKey) -> Option<Plan> {
+    fn plan_for(&mut self, id_key: &ItemKey, seq: u64) -> Option<Plan> {
         let id = id_key.id.as_str();
-        self.0.lock().plan_for(&ItemKey::own(id))
+        self.0.lock().plan_for(&ItemKey::own(id), seq)
     }
     fn wants_analysis(&mut self, id_key: &ItemKey) -> Option<u64> {
         let id = id_key.id.as_str();
@@ -870,8 +874,8 @@ impl App for Logged {
     fn auto_mix(&self) -> bool {
         self.0.lock().auto_mix()
     }
-    fn window<S: nori_player::pipeline::Songs>(&mut self, songs: &S, ids: &[ItemKey], shuffling: bool) {
-        self.0.lock().window(songs, ids, shuffling)
+    fn window<S: nori_player::pipeline::Songs>(&mut self, songs: &S, ids: &[ItemKey], seqs: &[u64], shuffling: bool) {
+        self.0.lock().window(songs, ids, seqs, shuffling)
     }
     fn measure_ahead<S: nori_player::pipeline::Songs>(&mut self, songs: &mut S, ids: &[ItemKey]) {
         self.0.lock().measure_ahead(songs, ids)
@@ -1272,6 +1276,12 @@ fn offload_sleep_timer() {
     fake.advance(frames as u64);
     assert!(rig.wait(5, |r| r.events.lock().iter().any(|e| matches!(e, Event::Stopped { .. }))), "{:?}", rig.events.lock());
     assert!(rig.wait(5, |r| { let s = r.engine.status(); s.state == State::Paused && s.index == Some(1) && s.position_ms == 0 }), "{:?}", rig.engine.status());
+    // Stopped by the timer, a seek in b moves the place and plays nothing.
+    rig.run(2_000);
+    rig.engine.seek(3_000);
+    rig.run(2_000);
+    let s = rig.engine.status();
+    assert!(s.state == State::Paused && s.index == Some(1) && (2_900..=3_100).contains(&s.position_ms), "{s:?}");
     rig.engine.stop();
 
     // Offload sleep timer follows its song through an edit.
@@ -1657,9 +1667,9 @@ fn bridging(kind: PlaybackError) -> OnError {
 }
 
 impl Host for Ruled {
-    fn plan_for(&mut self, id_key: &ItemKey) -> Option<Plan> {
+    fn plan_for(&mut self, id_key: &ItemKey, seq: u64) -> Option<Plan> {
         let id = id_key.id.as_str();
-        self.0.plan_for(&ItemKey::own(id))
+        self.0.plan_for(&ItemKey::own(id), seq)
     }
     fn wants_analysis(&mut self, id_key: &ItemKey) -> Option<u64> {
         let id = id_key.id.as_str();
@@ -1681,8 +1691,8 @@ impl App for Ruled {
     fn auto_mix(&self) -> bool {
         false
     }
-    fn window<S: nori_player::pipeline::Songs>(&mut self, songs: &S, ids: &[ItemKey], shuffling: bool) {
-        self.0.window(songs, ids, shuffling)
+    fn window<S: nori_player::pipeline::Songs>(&mut self, songs: &S, ids: &[ItemKey], seqs: &[u64], shuffling: bool) {
+        self.0.window(songs, ids, seqs, shuffling)
     }
     fn measure_ahead<S: nori_player::pipeline::Songs>(&mut self, _: &mut S, _: &[ItemKey]) {}
     fn on_error(&mut self, kind: PlaybackError, _: bool) -> Option<OnError> {
@@ -2765,10 +2775,10 @@ impl Watched {
 }
 
 impl Host for Watched {
-    fn plan_for(&mut self, id_key: &ItemKey) -> Option<Plan> {
+    fn plan_for(&mut self, id_key: &ItemKey, seq: u64) -> Option<Plan> {
         let id = id_key.id.as_str();
         let skip = *self.1.lock();
-        self.0.lock().plan_for(&ItemKey::own(id)).map(|p| if skip > 0 { Plan { mixer: TransitionPlan { in_start_ms: skip / 1000, ..p.mixer }, ..p } } else { p })
+        self.0.lock().plan_for(&ItemKey::own(id), seq).map(|p| if skip > 0 { Plan { mixer: TransitionPlan { in_start_ms: skip / 1000, ..p.mixer }, ..p } } else { p })
     }
     fn wants_analysis(&mut self, id_key: &ItemKey) -> Option<u64> {
         let id = id_key.id.as_str();
@@ -2793,8 +2803,8 @@ impl App for Watched {
     fn auto_mix(&self) -> bool {
         false
     }
-    fn window<S: nori_player::pipeline::Songs>(&mut self, songs: &S, ids: &[ItemKey], shuffling: bool) {
-        self.0.lock().window(songs, ids, shuffling)
+    fn window<S: nori_player::pipeline::Songs>(&mut self, songs: &S, ids: &[ItemKey], seqs: &[u64], shuffling: bool) {
+        self.0.lock().window(songs, ids, seqs, shuffling)
     }
     fn measure_ahead<S: nori_player::pipeline::Songs>(&mut self, _: &mut S, _: &[ItemKey]) {}
 }
@@ -3767,6 +3777,74 @@ fn torn_down_while_paused_plays_again() {
     assert!(rig.wait(10, |r| r.card.heard.lock().len() > 44_100 * 2), "heard again: {:?} {:?}", rig.engine.status(), fake.calls());
     let s = rig.engine.status();
     assert!(s.index == Some(0) && s.position_ms >= 2_900, "a from where it was paused: {s:?}");
+    rig.engine.stop();
+}
+
+/// The CPU takes over while a pause fades, the track torn down or offload turned off: play during the
+/// fade plays the song on the CPU at once.
+#[test]
+fn cpu_taking_over_while_a_pause_fades_plays_again() {
+    for torn in [true, false] {
+        let d = dir();
+        let Some((rig, fake)) = two_on_the_chip(&d, 20) else { return };
+        let fading = Settings { fade_ms: 2_000, ..offload() };
+        rig.engine.set_settings(fading.clone());
+        fake.advance(44_100 * 3);
+        assert!(rig.wait(5, |r| r.engine.status().position_ms >= 2_900), "{:?}", rig.engine.status());
+        rig.engine.pause();
+        rig.run(300);
+        if torn {
+            fake.tear_down();
+        } else {
+            rig.engine.set_settings(Settings { offload: false, ..fading });
+        }
+        assert!(rig.wait(1, |r| !r.engine.status().offloaded()), "torn {torn}: the CPU took over: {:?}", rig.engine.status());
+        let before = rig.card.heard.lock().len();
+        rig.engine.play();
+        assert!(rig.wait(5, |r| r.card.heard.lock().len() > before + 44_100 * 2), "torn {torn}: heard again: {:?} {:?}", rig.engine.status(), rig.events.lock());
+        assert_eq!(rig.engine.status().state, State::Playing, "torn {torn}");
+        rig.engine.stop();
+    }
+}
+
+/// A track that once asked for more and then never asks again, playing on: written to all the same as it
+/// runs low, never run dry while the engine waits for an ask.
+#[test]
+fn asks_that_stop_coming_leave_no_silence() {
+    let d = dir();
+    let Some((rig, fake)) = two_on_a_small_grant(&d, 30, KB64, 0) else { return };
+    assert!(rig.time.until(Duration::from_secs(20), || fake.0.lock().requests >= 2 && fake.0.lock().head >= 3 * 44_100), "asked on the chip: {:?}", fake.notes());
+    let (head, starved) = {
+        let mut c = fake.0.lock();
+        c.unheard = true;
+        (c.head, c.starved)
+    };
+    rig.run(10_000);
+    let c = fake.0.lock();
+    assert!(c.head - head >= 9 * 44_100, "played {} ms of the ten seconds, {} ms dry", (c.head - head) * 1000 / 44_100, (c.starved - starved) * 1000 / 44_100);
+}
+
+/// A track the platform let go of while paused without saying so (it never asks or tears down; only a write
+/// finds it dead), and full before the pause: play brings the song back at once, on the CPU from where it
+/// was paused, not silence until a seek.
+#[test]
+fn dead_while_paused_without_a_word_plays_again() {
+    let d = dir();
+    let Some((rig, fake)) = two_on_a_small_grant(&d, 30, KB64, 0) else { return };
+    assert!(rig.time.until(Duration::from_secs(20), || fake.0.lock().requests >= 2 && fake.0.lock().head >= 3 * 44_100), "asked on the chip: {:?}", fake.notes());
+    rig.engine.pause();
+    assert!(rig.wait(5, |r| r.engine.status().state == State::Paused));
+    let paused_ms = rig.engine.status().position_ms;
+    {
+        let mut c = fake.0.lock();
+        c.dead = true;
+        c.stalled = true;
+    }
+    rig.run(2_000);
+    rig.engine.play();
+    assert!(rig.time.until(Duration::from_secs(2), || rig.card.heard.lock().len() > 44_100), "heard again within 2 s: {:?} {:?}", rig.engine.status(), fake.notes());
+    let s = rig.engine.status();
+    assert!(s.index == Some(0) && (paused_ms - 500..paused_ms + 2_500).contains(&s.position_ms), "a from where it was paused ({paused_ms} ms): {s:?}");
     rig.engine.stop();
 }
 
