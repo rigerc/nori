@@ -1335,6 +1335,29 @@ fn pause_fades() {
     assert!(heard.iter().any(|&v| v > 2000 && v < 6000), "a ramp down, not a cut");
 }
 
+/// Faded out by a pause, then played and moved at once (play opening the place chosen while paused,
+/// then a seek): the music comes back up, not silent at the pause's level.
+#[test]
+fn played_and_moved_at_once_after_a_faded_pause_is_heard() {
+    let a = vec![8000i16; RATE as usize * 2 * 20];
+    let songs: [(&str, &[i16]); 1] = [("a", &a)];
+    let rig = Rig::new(&songs, prefs_off(), Settings { fade_ms: 200, ..Settings::default() });
+    rig.engine.play_at(0, 0);
+    assert!(rig.wait_for(10, |r| r.heard.lock().len() > RATE as usize));
+    rig.engine.pause();
+    assert!(rig.wait_for(5, |r| r.engine.status().state == State::Paused));
+    rig.run(1_000);
+    rig.engine.set_settings(Settings::default());
+    rig.engine.go_to(0, 1_000);
+    rig.run(100);
+    let from = rig.heard.lock().len();
+    rig.engine.play();
+    rig.engine.seek(2_000);
+    assert!(rig.wait_for(10, |r| r.heard.lock().len() > from + RATE as usize));
+    let loudest = rig.heard.lock()[from..].iter().map(|v| v.unsigned_abs()).max().unwrap_or(0);
+    assert!(loudest > 4000, "the loudest heard after play is {loudest}");
+}
+
 /// A device that plays each pull later, as a cpal stream does, stops only once the fade's bottom is
 /// heard, so the fade is not cut off before it reaches the ear.
 #[test]
@@ -1879,6 +1902,23 @@ fn music_goes_on_where_the_next_rate_no_longer_follows() {
     assert!((ups as i64 - 550).abs() <= 2, "x at its pitch: {ups} Hz");
 }
 
+/// A song added after the last one was read to its end follows it, and the device is no longer told
+/// the music ends (the web's worklet would play it unbuffered).
+#[test]
+fn a_song_added_after_the_last_was_read_ends_the_end() {
+    let (a, b) = (common::sine(RATE, 440.0, 30.0, 8_000.0), common::sine(RATE, 660.0, 30.0, 8_000.0));
+    let files = vec![("a".to_string(), wav(&a), 30_000), ("b".to_string(), wav(&b), 30_000)];
+    let rig = Rig::build(files, sim::App::new(), Settings::default(), Extra::default());
+    rig.queue.lock().set(vec![ItemKey::own("a")], Some(0), false, 0);
+    rig.engine.queue_changed();
+    rig.engine.play_at(0, 0);
+    assert!(rig.wait_for(60, |r| r.card.lock().feed.as_ref().is_some_and(|f| f.ending())), "a is read to its end");
+    rig.queue.lock().insert(1, vec![ItemKey::own("b")], nori_player::playlist::Hand::No);
+    rig.engine.queue_changed();
+    assert!(rig.wait_for(60, |r| r.engine.status().index == Some(1) && r.engine.status().position_ms > 2_000), "{:?}", rig.engine.status());
+    assert!(!rig.card.lock().feed.as_ref().is_some_and(|f| f.ending()), "b plays with the end no longer told");
+}
+
 /// A 16-bit mono WAV file of `samples` at [`RATE`].
 fn wav_mono(samples: &[i16]) -> Vec<u8> {
     let mut w = wav(samples);
@@ -2181,7 +2221,7 @@ fn the_audio_focus_holds_the_music_in_order() {
     door.0.lock().0 = true;
     rig.engine.ask_focus_of(Box::new(door.clone()));
     let heard = |r: &Rig| r.heard.lock().len();
-    let holds = |r: &Rig| r.events.lock().iter().filter_map(|e| if let Event::Focus(h) = e { Some(*h) } else { None }).collect::<Vec<_>>();
+    let holds = |r: &Rig| r.events.lock().iter().filter_map(|e| if let Event::Focus { hold, .. } = e { Some(*hold) } else { None }).collect::<Vec<_>>();
     rig.engine.go_to(0, 0);
     rig.engine.play();
     assert!(rig.wait_for(10, |r| heard(r) > RATE as usize * 2));
@@ -2216,6 +2256,73 @@ fn the_audio_focus_holds_the_music_in_order() {
     assert_eq!(holds(&rig).last(), Some(&Hold::Lost));
 }
 
+/// Every press that would start the music asks for the focus first: refused, it moves the place and
+/// stays silent.
+#[test]
+fn presses_that_play_ask_for_the_focus() {
+    type Press = fn(&Rig);
+    let paused: [(&str, Press); 3] = [
+        ("play at", |r| _ = r.engine.play_at(1, 0)),
+        ("next", |r| _ = r.engine.next()),
+        ("previous", |r| _ = r.engine.previous()),
+    ];
+    let ended: [(&str, Press); 2] = [("seek", |r| r.engine.seek(1_000)), ("go to", |r| _ = r.engine.go_to(0, 0))];
+    for (after_end, presses) in [(false, &paused[..]), (true, &ended[..])] {
+        for (name, press) in presses {
+            let (a, b) = (music(3.0, 70), music(3.0, 71));
+            let rig = Rig::new(&[("a", &a), ("b", &b)], prefs_off(), Settings::default());
+            let door = FocusDoor::default();
+            door.0.lock().0 = true;
+            rig.engine.ask_focus_of(Box::new(door.clone()));
+            rig.engine.go_to(0, 0);
+            rig.engine.play();
+            if after_end {
+                assert!(rig.wait_for(20, Rig::ended), "{name}: {:?}", rig.events.lock());
+            } else {
+                assert!(rig.wait_for(10, |r| !r.heard.lock().is_empty()));
+                rig.engine.pause();
+                assert!(rig.wait_for(5, |r| r.engine.status().state == State::Paused));
+            }
+            let heard = rig.heard.lock().len();
+            door.0.lock().0 = false;
+            press(&rig);
+            rig.run(2_000);
+            assert_eq!(rig.heard.lock().len(), heard, "{name}: silent when the focus is refused");
+            assert_eq!(door.0.lock().1, 2, "{name}: the focus asked for");
+            assert_ne!(rig.engine.status().state, State::Playing, "{name}");
+        }
+    }
+}
+
+/// A focus hold said before a later play is that play's past: a client applying it to the play would
+/// show paused over the music; one said for the play itself (refused) stands.
+#[test]
+fn a_play_supersedes_an_older_focus_hold() {
+    use nori_player::focus::{Focus, Hold};
+    let a = music(10.0, 19);
+    let rig = Rig::new(&[("a", &a)], prefs_off(), Settings::default());
+    let door = FocusDoor::default();
+    door.0.lock().0 = true;
+    rig.engine.ask_focus_of(Box::new(door.clone()));
+    let last_hold = |r: &Rig| r.events.lock().iter().rev().find(|e| matches!(e, Event::Focus { .. })).cloned();
+    rig.engine.go_to(0, 0);
+    rig.engine.play();
+    assert!(rig.wait_for(5, |r| !r.heard.lock().is_empty()));
+    rig.engine.focus(Focus::LostTransient);
+    rig.engine.pause();
+    assert!(rig.wait_for(5, |r| matches!(last_hold(r), Some(Event::Focus { hold: Hold::Lost, .. }))));
+    let lost = last_hold(&rig).unwrap();
+    rig.engine.play();
+    assert!(rig.engine.superseded(&lost), "the pause's hold is over once play is asked for");
+    assert!(rig.wait_for(5, |r| matches!(last_hold(r), Some(Event::Focus { hold: Hold::Free, .. }))));
+
+    rig.engine.focus(Focus::LostTransient);
+    door.0.lock().0 = false;
+    rig.engine.play();
+    assert!(rig.wait_for(5, |r| r.events.lock().iter().filter(|e| matches!(e, Event::Focus { hold: Hold::Held, .. })).count() == 3));
+    assert!(!rig.engine.superseded(&last_hold(&rig).unwrap()), "the refused play's own hold stands");
+}
+
 /// A call outlasting the long pause: the client stops the music it let go, and the call's end must not
 /// read as the focus back to play on (Android's player went on wanting to play, stopped).
 #[test]
@@ -2234,7 +2341,7 @@ fn music_let_go_during_a_call_stays_paused() {
     assert!(rig.wait_for(5, |r| r.events.lock().contains(&Event::LongPause)));
     rig.engine.pause();
     rig.run(500);
-    let holds: Vec<Hold> = rig.events.lock().iter().filter_map(|e| if let Event::Focus(h) = e { Some(*h) } else { None }).collect();
+    let holds: Vec<Hold> = rig.events.lock().iter().filter_map(|e| if let Event::Focus { hold, .. } = e { Some(*hold) } else { None }).collect();
     assert_eq!(holds, [Hold::Held, Hold::Lost], "held by the call, then over for good");
     assert_eq!(door.0.lock().2, 1, "the focus given back");
 }
@@ -2409,9 +2516,9 @@ impl Live {
 }
 
 impl Host for Live {
-    fn plan_for(&mut self, outgoing_id_key: &ItemKey) -> Option<Plan> {
+    fn plan_for(&mut self, outgoing_id_key: &ItemKey, seq: u64) -> Option<Plan> {
         let outgoing_id = outgoing_id_key.id.as_str();
-        self.0.lock().plan_for(&ItemKey::own(outgoing_id))
+        self.0.lock().plan_for(&ItemKey::own(outgoing_id), seq)
     }
 
     fn wants_analysis(&mut self, song_id_key: &ItemKey) -> Option<u64> {
@@ -2442,8 +2549,8 @@ impl App for Live {
         self.0.lock().auto_mix()
     }
 
-    fn window<S: nori_player::pipeline::Songs>(&mut self, songs: &S, ids: &[ItemKey], shuffling: bool) {
-        self.0.lock().window(songs, ids, shuffling);
+    fn window<S: nori_player::pipeline::Songs>(&mut self, songs: &S, ids: &[ItemKey], seqs: &[u64], shuffling: bool) {
+        self.0.lock().window(songs, ids, seqs, shuffling);
     }
 
     fn transitions_off(&mut self, off: bool) {
@@ -3255,9 +3362,9 @@ impl Measuring {
 }
 
 impl Host for Measuring {
-    fn plan_for(&mut self, outgoing_id_key: &ItemKey) -> Option<Plan> {
+    fn plan_for(&mut self, outgoing_id_key: &ItemKey, seq: u64) -> Option<Plan> {
         let outgoing_id = outgoing_id_key.id.as_str();
-        self.live.plan_for(&ItemKey::own(outgoing_id))
+        self.live.plan_for(&ItemKey::own(outgoing_id), seq)
     }
 
     fn wants_analysis(&mut self, _song_id: &ItemKey) -> Option<u64> {
@@ -3287,8 +3394,8 @@ impl App for Measuring {
         self.live.auto_mix()
     }
 
-    fn window<S: nori_player::pipeline::Songs>(&mut self, songs: &S, ids: &[ItemKey], shuffling: bool) {
-        self.live.window(songs, ids, shuffling);
+    fn window<S: nori_player::pipeline::Songs>(&mut self, songs: &S, ids: &[ItemKey], seqs: &[u64], shuffling: bool) {
+        self.live.window(songs, ids, seqs, shuffling);
     }
 
     fn measure_ahead<S: nori_player::pipeline::Songs>(&mut self, _songs: &mut S, ids: &[ItemKey]) {
@@ -4578,6 +4685,25 @@ fn next_while_waiting_for_the_network_waits_for_the_next_songs_server() {
     assert!(!rig.server.refused_at("b").is_empty(), "the 502 was met");
     let heard = rig.heard.lock();
     assert!(heard.len() >= b.len() && heard[heard.len() - b.len()..] == b[..], "b whole, last");
+}
+
+/// Play/pause pressed while a song waits for the network (shown as playing): it pauses, and stays paused
+/// once the network is back.
+#[test]
+fn toggle_while_waiting_for_the_network_pauses() {
+    let a = music(10.0, 74);
+    let extra = Extra::default();
+    extra.server.cut.lock().push(("a".into(), 44 + RATE as u64 * 4 * 4));
+    let rig = Rig::build(files(&[("a", &a)]), sim::App::new(), Settings::default(), extra);
+    rig.engine.play_at(0, 0);
+    assert!(rig.wait_for(40, |r| r.engine.status().waiting), "{:?}", rig.events.lock());
+    rig.server.cut.lock().clear();
+    rig.engine.toggle();
+    assert!(rig.wait_for(5, |r| r.engine.status().state == State::Paused), "{:?}", rig.engine.status());
+    let heard = rig.heard.lock().len();
+    rig.run(5_000);
+    assert_eq!(rig.heard.lock().len(), heard, "nothing more heard: {:?}", rig.events.lock());
+    assert_eq!(rig.engine.status().state, State::Paused);
 }
 
 /// Next on the last song, stopped at for failing: there is no song after it, so nothing is asked for and

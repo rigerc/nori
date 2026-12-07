@@ -2837,7 +2837,7 @@ impl App {
             Event::MixOut(m) => self.now.mix_out = m,
             Event::Waiting(true) => self.say(crate::text::waiting_for_server(), true),
             // Why playback stopped is the error before it, kept on screen; bridging shows with the queue.
-            Event::Stopped { .. } | Event::Bridge { .. } | Event::Waiting(false) | Event::Position { .. } | Event::Placed { .. } | Event::Awake(_) | Event::LongPause | Event::Focus(_) => {}
+            Event::Stopped { .. } | Event::Bridge { .. } | Event::Waiting(false) | Event::Position { .. } | Event::Placed { .. } | Event::Awake(_) | Event::LongPause | Event::Focus { .. } => {}
         }
     }
 

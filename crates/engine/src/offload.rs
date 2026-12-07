@@ -422,9 +422,14 @@ struct Run {
     eos_refusals: u32,
     /// Frames written when the last end of stream was taken: `presented` refers to it only then.
     eos_at: Option<u64>,
+    /// The end of what was written was reported ([`Offload::done`]).
     end_noted: bool,
     /// Paused and played since the count last moved: the platform may restart its count after standby.
     resumed: bool,
+    /// Played again on a track that holds music: the next turn writes once, whatever the track seems to
+    /// hold. A track the platform let go of while paused says so only to a write, and a full one would wait
+    /// for an ask that never comes.
+    probe: bool,
     /// Jitter readings, and the largest step back, noted once at the end.
     jitter: (u32, u64),
 }
@@ -653,6 +658,7 @@ impl Offload {
         self.t.play_clock = None;
         if self.open.is_some() && !self.t.placed.is_empty() {
             self.t.resumed = true;
+            self.t.probe = true;
             self.start_track();
             if self.t.eos == Eos::Due {
                 self.end_stream();
@@ -662,6 +668,7 @@ impl Offload {
 
     pub(crate) fn pause(&mut self) {
         self.playing = false;
+        self.t.probe = false;
         self.t.moved_ms = None;
         self.t.last_ask_ms = None;
         if let Some(f) = self.fade.take() {
@@ -935,7 +942,7 @@ impl Offload {
         (self.t.written_frames.saturating_sub(self.t.heard_at) as i128 * 1_000_000 / self.rate() as i128) as i64
     }
 
-    /// Everything written was played and nothing more comes: what follows.
+    /// Everything written was played and nothing more comes: what follows, once for each close.
     pub(crate) fn done(&mut self) -> Option<Tail> {
         if !matches!(self.t.writer, Writer::Closed(_)) || self.t.staged < self.stage.len() {
             return None;
@@ -952,7 +959,7 @@ impl Offload {
         let Writer::Closed(tail) = &self.t.writer else { unreachable!("checked") };
         let tail = tail.clone();
         if std::mem::replace(&mut self.t.end_noted, true) {
-            return Some(tail);
+            return None;
         }
         let ms = |f: u64| f as i64 * 1000 / self.rate() as i64;
         let (id, start) = self.t.placed.front().map_or((String::new(), 0), |p| (p.id.to_string(), p.start));
@@ -1029,10 +1036,12 @@ impl Offload {
             return step;
         }
         // Also runs when awaited bytes arrived (the loader woke the thread).
-        if self.t.placed.is_empty() || (!asked && !self.t.waiting && !self.top_up_due()) {
+        if self.t.placed.is_empty() || (!asked && !self.t.waiting && !self.t.probe && !self.top_up_due()) {
             return Step::Fine;
         }
-        match self.fill(asked, tracks, queue, gain) {
+        let filled = self.fill(asked, tracks, queue, gain);
+        self.t.probe = false;
+        match filled {
             Ok(()) => Step::Fine,
             Err(_) => self.fallback(),
         }
@@ -1055,14 +1064,14 @@ impl Offload {
         matches!(self.t.writer, Writer::Writing(_) | Writer::Next(..)) || self.t.staged < self.stage.len()
     }
 
-    /// Whether to write without an ask: a full track only if the platform never asks (at
-    /// [`Offload::low_us`]), otherwise below [`LOW_US`].
+    /// Whether to write without an ask: a full track at [`Offload::low_us`] if the platform never asks,
+    /// else once nearly played out (the ask was missed); otherwise below [`LOW_US`].
     fn top_up_due(&self) -> bool {
         if !self.more() {
             return false;
         }
         if self.t.full {
-            !self.called_back && self.in_track_us() < self.low_us()
+            self.in_track_us() < if self.called_back { BACKSTOP_MS * 1000 } else { self.low_us() }
         } else {
             self.in_track_us() < LOW_US
         }
@@ -1206,10 +1215,11 @@ impl Offload {
     fn fill<L: Library, Q: Queue>(&mut self, asked: bool, tracks: &mut Sources<L>, queue: &Known<Q>, gain: &mut dyn FnMut(&Playlist, usize) -> f32) -> Result<(), i32> {
         self.t.waiting = false;
         loop {
-            if self.in_track_us() >= TRACK_US {
+            if self.in_track_us() >= TRACK_US && !self.t.probe {
                 return Ok(());
             }
             if self.t.staged < self.stage.len() {
+                self.t.probe = false;
                 if !self.write_staged()? {
                     return Ok(());
                 }
@@ -1322,6 +1332,7 @@ impl Offload {
     fn close(&mut self, tail: Tail) {
         self.end_stream();
         self.t.writer = Writer::Closed(tail);
+        self.t.end_noted = false;
     }
 
     /// Tells the platform the last packet ended its song, now if playing or once it plays (Android

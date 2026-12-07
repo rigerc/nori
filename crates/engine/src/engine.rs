@@ -165,7 +165,8 @@ pub enum Event {
     /// platform may let its playback session go too.
     LongPause,
     /// Where the audio focus holds the music now ([`Engine::focus`]); said again when a play is refused.
-    Focus(nori_player::focus::Hold),
+    /// `plays`: see [`Engine::superseded`].
+    Focus { hold: nori_player::focus::Hold, plays: u64 },
 }
 
 /// The engine's last reading, for a screen to read without waking it.
@@ -573,10 +574,11 @@ impl Engine {
         n
     }
 
-    /// Whether `event` is a stop from before a later [`Engine::play`]: a client should ignore it.
+    /// Whether `event` is a stop or a focus hold from before a later [`Engine::play`]: a client should
+    /// ignore it.
     pub fn superseded(&self, event: &Event) -> bool {
         match event {
-            Event::Stopped { plays } | Event::Bridge { plays } => *plays < self.plays.load(Ordering::Acquire),
+            Event::Stopped { plays } | Event::Bridge { plays } | Event::Focus { plays, .. } => *plays < self.plays.load(Ordering::Acquire),
             _ => false,
         }
     }
@@ -1664,14 +1666,15 @@ impl<L: Library, A: App, Q: Queue, E: FnMut(Event), C: Clock> Worker<L, A, Q, E,
     fn command(&mut self, c: Command) {
         let now = self.now();
         self.p.clock(now);
-        // The audio focus first: a play it refuses does nothing (counted still), and a pause gives it back.
+        // Counted first, so what a play brings about is said under its number, its refusal too.
+        if matches!(c, Command::Play) {
+            self.plays += 1;
+        }
+        // The audio focus first: a play it refuses does nothing, and a pause gives it back.
         match c {
             Command::Focus(change) => return self.focus_changed(change, now),
             Command::AskFocus(request) => return self.ask_focus_of(request),
-            Command::Play | Command::Toggle if (matches!(c, Command::Play) || self.toggles_to_play()) && !self.focus_play() => {
-                self.plays += matches!(c, Command::Play) as u64;
-                return;
-            }
+            Command::Play | Command::Toggle if (matches!(c, Command::Play) || self.toggles_to_play()) && !self.focus_play() => return,
             Command::Pause(_) | Command::Release => self.focus_paused(),
             Command::Toggle if !self.toggles_to_play() => self.focus_paused(),
             _ => {}
@@ -1699,6 +1702,10 @@ impl<L: Library, A: App, Q: Queue, E: FnMut(Event), C: Clock> Worker<L, A, Q, E,
         // A press ends a wait as if paused there: play tries the song now, a seek or a jump plays on.
         let pressed = matches!(c, Command::PlayAt(..) | Command::GoTo(..) | Command::Next | Command::Previous | Command::Seek(_) | Command::Play | Command::Pause(_) | Command::Toggle | Command::Release);
         if pressed && self.end_wait() {
+            // Waiting shows as playing: a toggle was the pause ending the wait made.
+            if matches!(c, Command::Toggle) {
+                return;
+            }
             let goes_on = matches!(c, Command::GoTo(..) | Command::Seek(_));
             self.obey(c, now);
             if goes_on {
@@ -1710,6 +1717,9 @@ impl<L: Library, A: App, Q: Queue, E: FnMut(Event), C: Clock> Worker<L, A, Q, E,
             Command::PlayAt(i, ms) => {
                 self.jumps += 1;
                 self.parked.take_if(|p| p.is_chosen());
+                if (!self.playing() || self.pausing()) && !self.focus_play() {
+                    return self.hold(Switched::To(i, ms));
+                }
                 self.switch(Switched::To(i, ms), Switch::ToSong, now)
             }
             Command::GoTo(i, ms, kind) => {
@@ -1729,18 +1739,16 @@ impl<L: Library, A: App, Q: Queue, E: FnMut(Event), C: Clock> Worker<L, A, Q, E,
                     let after_failure = matches!(c, Command::Next) && self.p.stopped_for() == Some(Halt::Stop) && !self.parked.as_ref().is_some_and(Parked::is_chosen);
                     self.hold(s);
                     if !after_failure {
-                        self.play();
-                    } else if let Some(p) = self.parked.take_if(|p| p.is_chosen()) {
+                        self.play_with_focus();
+                    } else if self.parked.as_ref().is_some_and(Parked::is_chosen) && self.focus_play() {
+                        let p = self.parked.take().expect("parked");
                         self.jump_with(p.at, p.ms, Patience::Short);
                         self.resume();
                     }
                 }
             }
             Command::PauseAtEnd(on) => self.pause_at_end(on),
-            Command::Play => {
-                self.plays += 1;
-                self.play()
-            }
+            Command::Play => self.play(),
             Command::Pause(fade) => self.pause(now, fade.unwrap_or(self.settings.fade_ms)),
             Command::Toggle if self.state() == State::Playing => self.pause(now, self.settings.fade_ms),
             Command::Toggle => self.play(),
@@ -1766,7 +1774,7 @@ impl<L: Library, A: App, Q: Queue, E: FnMut(Event), C: Clock> Worker<L, A, Q, E,
                 if continues {
                     self.jumps += 1;
                     self.hold(Switched::Next);
-                    self.play();
+                    self.play_with_focus();
                 }
             }
             Command::Repeat(m) => {
@@ -1886,7 +1894,7 @@ impl<L: Library, A: App, Q: Queue, E: FnMut(Event), C: Clock> Worker<L, A, Q, E,
             Command::Back => {
                 self.away = None;
                 if was {
-                    self.play();
+                    self.play_with_focus();
                 } else {
                     self.report(now);
                     (self.events)(Event::State(self.playback.state()));
@@ -2239,8 +2247,17 @@ impl<L: Library, A: App, Q: Queue, E: FnMut(Event), C: Clock> Worker<L, A, Q, E,
         } else {
             self.hold(s);
             if self.state() == State::Ended {
-                self.play();
+                self.play_with_focus();
             }
+        }
+    }
+
+    /// Plays from something other than play itself (a skip while paused, a seek after the end, a cast
+    /// ending): asked of the audio focus first, as play is ([`Worker::command`]); refused, the place
+    /// chosen waits.
+    fn play_with_focus(&mut self) {
+        if self.focus_play() {
+            self.play();
         }
     }
 
@@ -2529,9 +2546,6 @@ impl<L: Library, A: App, Q: Queue, E: FnMut(Event), C: Clock> Worker<L, A, Q, E,
             (self.events)(Event::Error { id: Some(id), kind, message });
         }
         self.p.changes.clear();
-        if self.p.source_ended() {
-            self.p.sink.track.set_ended(true);
-        }
         let ended = self.p.playing() && self.p.ended();
         if ended && self.h.at_end.is_some() && self.p.stopping_after() == self.h.at_end {
             // The output's decoder takes the next song from its start.
